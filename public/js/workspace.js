@@ -9,6 +9,8 @@ const endpoint = '/api/companion/lessons';
 const demo = '什么是间隔复习';
 const views = {
   desk: '学习工作台',
+  hub: '进阶学习体验',
+  notebook: '学习笔记本',
   reader: '分段课堂',
   chat: '自由对话',
   study: '学习约定',
@@ -39,7 +41,7 @@ export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
   for (const key of Object.keys(views)) el(key + '-view').hidden = next !== key;
   el('view-title').textContent = views[next];
   for (const [id, active] of [
-    ['home-nav', ['desk', 'reader', 'setup'].includes(next)],
+    ['home-nav', ['desk', 'reader', 'setup', 'hub', 'notebook'].includes(next)],
     ['open-study', next === 'study'],
     ['open-skills', next === 'skills'],
     ['open-time', next === 'time'],
@@ -54,7 +56,8 @@ export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
   if (location.hash !== hash)
     history.pushState(null, '', location.pathname + location.search + hash);
   const filing = el('file-resource');
-  filing.hidden = next !== 'reader' && !(next === 'chat' && filing.dataset.chat);
+  filing.hidden =
+    next !== 'reader' && next !== 'notebook' && !(next === 'chat' && filing.dataset.chat);
   document.dispatchEvent(new CustomEvent('kanshan:view-changed', { detail: { view: next } }));
   hideSelection();
 }
@@ -424,15 +427,22 @@ document.addEventListener('kanshan:new-project-resource', (e) => {
   if (type === 'lesson') showSetup('', '', { projectId, folderId });
 });
 el('file-resource').onclick = () => {
-  const kind = view === 'reader' ? 'lesson' : 'chat';
-  const id = view === 'reader' ? lesson?.id : el('file-resource').dataset.chat;
+  const kind = view === 'notebook' ? 'notebook' : view === 'reader' ? 'lesson' : 'chat';
+  const id =
+    kind === 'notebook'
+      ? new URLSearchParams(location.hash.slice(1)).get('notebook')
+      : kind === 'lesson'
+        ? lesson?.id
+        : el('file-resource').dataset.chat;
   if (id)
     document.dispatchEvent(new CustomEvent('kanshan:file-resource', { detail: { kind, id } }));
 };
 function restoreRoute() {
   const hash = location.hash.slice(1);
   const params = new URLSearchParams(hash);
-  if (params.get('lesson')) {
+  if (params.has('hub') || params.has('notebook')) {
+    document.dispatchEvent(new Event('kanshan:restore-hub'));
+  } else if (params.get('lesson')) {
     openLesson(params.get('lesson'), Math.max(0, Number(params.get('part') || 1) - 1) || 0);
   } else if (params.get('chat')) {
     document.dispatchEvent(

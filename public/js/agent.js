@@ -45,6 +45,12 @@ window.addEventListener('hashchange', () => {
   if (location.hash === '#chat') newChat(history.state?.chatLocation ?? null);
 });
 el('new-chat').onclick = () => newChat();
+document.addEventListener('kanshan:hub-chat', (event) => {
+  if (busy || !event.detail?.text?.trim()) {event.preventDefault();return;}
+  newChat();
+  input.value = event.detail.text;
+  el('ask-form').requestSubmit();
+});
 document.addEventListener('kanshan:new-project-resource', (e) => {
   const { type, projectId, folderId } = e.detail;
   if (type === 'chat') newChat({ projectId, folderId });

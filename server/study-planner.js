@@ -11,6 +11,7 @@ export async function chooseInvitation(agreement, context, env = {}) {
       {
         goal: agreement.goal,
         material: agreement.material.slice(0, 4000),
+        ...(agreement.exercisePrompt ? { scheduledPractice: agreement.exercisePrompt } : {}),
         tone: agreement.tone,
         wakeAt: new Date(context.due).toISOString(),
         timeZone: agreement.timeZone,

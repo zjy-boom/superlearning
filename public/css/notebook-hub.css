@@ -1,0 +1,351 @@
+.nh-page {
+  width: min(100%, 800px);
+  margin: auto;
+  padding: clamp(26px, 5vw, 64px) clamp(18px, 5vw, 52px) 65px;
+  color: #25302a;
+}
+.nh-page h1 {
+  font-family: inherit;
+  font-size: clamp(25px, 4vw, 36px);
+  line-height: 1.28;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  margin: 18px 0 9px;
+}
+.nh-page h2 {
+  font-size: 21px;
+  margin: 6px 0;
+  font-weight: 600;
+}
+.nh-sub {
+  font-size: 14px;
+  color: #627267;
+  margin: 0 0 26px;
+  line-height: 1.7;
+}
+.nh-back,
+.nh-link,
+.nh-order {
+  border: 0;
+  background: transparent;
+  color: #45634f;
+  padding: 6px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.nh-back {
+  padding: 2px 0;
+}
+.nh-back:hover,
+.nh-link:hover {
+  text-decoration: underline;
+}
+.nh-form {
+  max-width: 650px;
+}
+.nh-form label:not(.nh-upload),
+.nh-field-head {
+  font-size: 13px;
+  font-weight: 550;
+  display: block;
+  margin: 20px 0 8px;
+}
+.nh-form input:not([type='checkbox']):not([type='file']),
+.nh-form textarea,
+.nh-form select {
+  font: inherit;
+  font-size: 14px;
+  width: 100%;
+  border: 1px solid #d5dbd3;
+  background: #fff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #263329;
+  box-sizing: border-box;
+}
+.nh-form textarea {
+  resize: vertical;
+  line-height: 1.6;
+}
+.nh-form :focus-visible,
+.nh-page button:focus-visible {
+  outline: 2px solid #508165;
+  outline-offset: 2px;
+}
+.nh-upload {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 3px 12px;
+  background: #edf2ec;
+  border: 1px dashed #a9bca9;
+  padding: 20px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.nh-upload strong {
+  font-size: 16px;
+}
+.nh-upload span {
+  font-size: 12px;
+  color: #546c59;
+}
+.nh-upload input {
+  grid-column: 1/-1;
+  margin-top: 6px;
+  font: inherit;
+  font-size: 12px;
+  max-width: 100%;
+}
+.nh-upload input::file-selector-button {
+  border: 1px solid #b9c9b8;
+  background: #fff;
+  border-radius: 6px;
+  padding: 5px 10px;
+  margin-right: 8px;
+  color: #315c41;
+}
+.nh-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.nh-primary,
+.nh-button,
+.nh-choice,
+.nh-toggle {
+  border: 1px solid #ccd5cc;
+  background: #fff;
+  color: #304d39;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  padding: 9px 13px;
+  cursor: pointer;
+}
+.nh-primary {
+  background: #264a38;
+  border-color: #264a38;
+  color: white;
+}
+.nh-form .nh-primary {
+  margin-top: 18px;
+}
+.nh-primary:disabled,
+.nh-order:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.nh-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nh-field-head small,
+.nh-note,
+.nh-details {
+  color: #647568;
+  font-size: 12px;
+}
+.nh-sections {
+  border-top: 1px solid #dfe4db;
+}
+.nh-chapter {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid #e2e6df;
+}
+.nh-form .nh-chapter input:not([type='checkbox']) {
+  border-color: transparent;
+  background: transparent;
+  padding: 3px;
+}
+.nh-order {
+  font-size: 12px;
+}
+.nh-source-peek {
+  grid-column: 2/-1;
+  font-size: 12px;
+  color: #647568;
+}
+.nh-source-peek summary,
+.nh-details summary {
+  cursor: pointer;
+}
+.nh-source-peek pre {
+  max-height: 190px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f1f4ef;
+  padding: 9px;
+  line-height: 1.6;
+}
+.nh-details {
+  margin-top: 16px;
+}
+.nh-details[open] {
+  padding-bottom: 8px;
+}
+.nh-note {
+  line-height: 1.55;
+  min-height: 20px;
+}
+.nh-message {
+  max-width: 640px;
+  margin: 30px auto;
+  padding: 12px 20px;
+  font-size: 14px;
+}
+.nh-choices {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 20px;
+}
+.nh-choice {
+  text-align: left;
+  padding: 13px 15px;
+}
+.nh-choice:after {
+  content: '→';
+  float: right;
+  color: #798a7b;
+}
+.nh-scene-board {
+  border: 1px solid #cfdace;
+  border-radius: 16px;
+  padding: 20px;
+  background: radial-gradient(#c7d7cc 1px, transparent 1px),
+    linear-gradient(115deg, #f4f7ee, #e7f1eb);
+  background-size:
+    17px 17px,
+    100% 100%;
+}
+.nh-scene-controls {
+  display: inline-flex;
+  background: #fff;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid #d8e3d6;
+}
+.nh-toggle {
+  padding: 5px 9px;
+  border: 0;
+}
+.nh-toggle[aria-pressed='true'] {
+  background: #dfeade;
+}
+.nh-stations {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 13px;
+  align-items: start;
+  margin: 30px 0 17px;
+}
+.nh-station {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-width: 0;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: #30533c;
+  padding: 0;
+}
+.nh-station:after {
+  content: '';
+  position: absolute;
+  top: 22px;
+  left: calc(50% + 22px);
+  width: calc(100% - 31px);
+  border-top: 2px dotted #8fa498;
+}
+.nh-station:last-child:after {
+  display: none;
+}
+.nh-station-icon {
+  display: grid;
+  place-items: center;
+  background: white;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #95ae9c;
+  border-radius: 13px;
+  font-size: 25px;
+}
+.nh-station[aria-current='step'] .nh-station-icon {
+  background: #275841;
+  border-color: #275841;
+  color: white;
+}
+.nh-station:disabled {
+  opacity: 0.42;
+}
+.nh-station strong {
+  font-size: 13px;
+}
+.nh-station small {
+  font-size: 10px;
+}
+.nh-step-detail {
+  padding: 20px 0 6px;
+}
+.nh-step-detail small {
+  color: #607765;
+  font-size: 12px;
+}
+.nh-step-detail p {
+  font-size: 15px;
+  line-height: 1.8;
+}
+.nh-scene-save {
+  margin-top: 22px;
+  border-top: 1px solid #dce4da;
+  padding-top: 10px;
+}
+.nh-scene-save label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin-right: 8px;
+}
+.nh-scene-save select {
+  font: inherit;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid #d5dbd3;
+  border-radius: 6px;
+}
+@media (max-width: 520px) {
+  .nh-upload {
+    grid-template-columns: 1fr;
+  }
+  .nh-stations {
+    gap: 4px;
+  }
+  .nh-station:after {
+    width: calc(100% - 40px);
+  }
+  .nh-scene-board {
+    padding: 13px;
+  }
+  .nh-order {
+    padding: 4px;
+  }
+  .nh-chapter {
+    gap: 3px;
+  }
+  .nh-page {
+    padding-top: 24px;
+  }
+}

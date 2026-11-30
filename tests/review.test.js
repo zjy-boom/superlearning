@@ -136,3 +136,92 @@ test('background wake dispatches once to the bound device, respects offline prog
   await restored.unbind(sub.endpoint);
   assert.equal(restored.host.snapshot().channel.type, 'desk');
 });
+
+test('scheduled web push keeps the original private exercise, answering that exercise cancels the follow-up', async (t) => {
+  let time = Date.now();
+  const sent = [];
+  const options = {
+    dir: await directory(t),
+    env,
+    now: () => time,
+    sendPush: async (_device, payload) => sent.push(JSON.parse(payload)),
+  };
+  let review = await openReview(options);
+  t.after(() => review.stop());
+  const first = review.session('review=' + review.login(codes[0]));
+  const other = review.session('review=' + review.login(codes[1]));
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  await first.bind({
+    endpoint: 'https://fcm.googleapis.com/fcm/send/exercise-test',
+    keys: {
+      p256dh: ecdh.getPublicKey().toString('base64url'),
+      auth: randomBytes(16).toString('base64url'),
+    },
+  });
+  const book = await first.host.changeNotebook({
+    action: 'create',
+    requestId: 'sample',
+    title: '网络',
+    sections: [
+      { title: 'DNS', text: 'DNS 是分布式域名系统。' },
+      { title: 'TTL', text: 'TTL 是缓存记录的有效期。' },
+    ],
+  });
+  const exercise = { notebookId: book.id, sectionId: book.sections[0].id };
+  const agreement = {
+    goal: '复习域名解析',
+    wakeAt: time + 1000,
+    exercise,
+    followUpMinutes: 1,
+    maxFollowUps: 1,
+  };
+  await assert.rejects(other.host.create(agreement), { status: 404 });
+  await assert.rejects(
+    first.host.create({ ...agreement, exercise: { ...exercise, sectionId: 'unknown' } }),
+    { status: 404 },
+  );
+  await first.host.create(agreement);
+  await first.host.changeNotebook({
+    action: 'visit',
+    requestId: 'other-section',
+    id: book.id,
+    sectionId: book.sections[1].id,
+    activity: 'read',
+  });
+  await review.stop();
+  review = await openReview(options);
+  const restored = review.session('review=' + review.login(codes[0])).host;
+  assert.deepEqual(restored.snapshot().agreement.exercise, exercise);
+  time += 1100;
+  await restored.tick();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].exercise, exercise);
+  assert.ok(sent[0].body.includes(book.sections[0].quiz.prompt));
+  await restored.changeNotebook({
+    action: 'skip',
+    id: book.id,
+    sectionId: exercise.sectionId,
+    requestId: 'skip',
+  });
+  assert.equal(restored.snapshot().agreement.status, 'invited');
+  await restored.changeNotebook({
+    action: 'answer',
+    id: book.id,
+    sectionId: book.sections[1].id,
+    requestId: 'else',
+    answer: 'TTL',
+  });
+  assert.equal(restored.snapshot().agreement.status, 'invited');
+  await restored.changeNotebook({
+    action: 'answer',
+    id: book.id,
+    sectionId: exercise.sectionId,
+    requestId: 'started',
+    answer: 'DNS',
+  });
+  assert.equal(restored.snapshot().agreement.status, 'engaged');
+  time += 65000;
+  await restored.tick();
+  assert.equal(sent.length, 1);
+});

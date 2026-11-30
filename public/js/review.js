@@ -10,7 +10,8 @@ form.addEventListener('submit', async (event) => {
       body: JSON.stringify({ code: document.querySelector('#review-code').value.trim() }),
     });
     if (!response.ok) throw new Error((await response.json()).error);
-    location.replace('/companion.html');
+    // The browser carries a notification's fragment across the sign-in redirect.
+    location.replace('/companion.html' + location.hash);
   } catch (error) {
     document.querySelector('#review-error').textContent = error.message || '暂时无法进入。';
     button.disabled = false;
