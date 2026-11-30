@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { createECDH, randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+import http from 'node:http';
+import test from 'node:test';
+import { openReview } from '../server/review.js';
+import { createServer } from '../server/index.js';
+
+const codes = ['review-one-sample-code', 'review-two-sample-code'];
+const env = { REVIEW_CODES: codes.join(','), REVIEW_ORIGIN: 'https://judge.example.test' };
+
+async function directory(t) {
+  const root = path.resolve('.runtime');
+  await mkdir(root, { recursive: true });
+  const dir = await mkdtemp(path.join(root, 'review-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('judge sign-in protects the study API behind HTTPS and isolates the two accounts', async (t) => {
+  const review = await openReview({ dir: await directory(t), env });
+  const server = createServer({}, null, review);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await review.stop();
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const call = (route, data, cookie, origin = env.REVIEW_ORIGIN) =>
+    new Promise((resolve, reject) => {
+      const req = http.request(
+        base + route,
+        {
+          method: data ? 'POST' : 'GET',
+          headers: {
+            Host: 'judge.example.test',
+            origin,
+            'Content-Type': 'application/json',
+            ...(cookie ? { cookie } : {}),
+          },
+        },
+        (res) => {
+          const parts = [];
+          res.on('data', (part) => parts.push(part));
+          res.on('end', () =>
+            resolve(
+              new Response(Buffer.concat(parts), { status: res.statusCode, headers: res.headers }),
+            ),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end(data && JSON.stringify(data));
+    });
+  assert.equal((await call('/api/companion/state')).status, 401);
+  assert.equal((await call('/companion.html')).status, 302);
+  assert.equal(
+    (await call('/api/review/login', { code: codes[0] }, null, 'https://other.example')).status,
+    403,
+  );
+  const login = async (code) => {
+    const response = await call('/api/review/login', { code });
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get('set-cookie');
+    assert.match(cookie, /HttpOnly/);
+    assert.match(cookie, /Secure/);
+    return cookie.split(';')[0];
+  };
+  const first = await login(codes[0]);
+  const second = await login(codes[1]);
+  assert.equal(
+    (
+      await call(
+        '/api/companion/agreements',
+        { goal: '数学第一题', wakeAt: Date.now() + 60000 },
+        first,
+      )
+    ).status,
+    201,
+  );
+  assert.equal((await (await call('/api/companion/state', null, second)).json()).agreement, null);
+  for (const route of ['/study-sw.js', '/study.webmanifest', '/review.html', '/js/phone.js'])
+    assert.equal((await call(route)).status, 200);
+});
+
+test('background wake dispatches once to the bound device, respects offline progress, restores binding', async (t) => {
+  const dir = await directory(t);
+  let time = Date.now();
+  const sent = [];
+  const options = {
+    dir,
+    env,
+    now: () => time,
+    sendPush: async (sub, body) => sent.push([sub.endpoint, JSON.parse(body)]),
+  };
+  let review = await openReview(options);
+  t.after(() => review.stop());
+  const first = review.session('review=' + review.login(codes[0]));
+  const second = review.session('review=' + review.login(codes[1]));
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const sub = {
+    endpoint: 'https://fcm.googleapis.com/fcm/send/example',
+    keys: {
+      p256dh: ecdh.getPublicKey().toString('base64url'),
+      auth: randomBytes(16).toString('base64url'),
+    },
+  };
+  assert.throws(
+    () => first.bind({ ...sub, endpoint: 'https://unrelated.example/test' }),
+    /推送服务/,
+  );
+  await first.bind(sub);
+  await assert.rejects(second.bind(sub), /其他体验码/);
+  await first.host.create({
+    goal: '写开场白',
+    wakeAt: time + 1000,
+    maxFollowUps: 1,
+    followUpMinutes: 1,
+  });
+  time += 1100;
+  await first.host.tick();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].title, '看山同桌');
+  assert.equal(first.host.snapshot().channel.type, 'webpush');
+  await first.host.receive('下午在纸上写了半页');
+  await review.stop();
+  review = await openReview(options);
+  const restored = review.session('review=' + review.login(codes[0]));
+  time += 65000;
+  await restored.host.tick();
+  assert.equal(sent.length, 1);
+  assert.equal(restored.pushInfo().subscribed, true);
+  await restored.unbind(sub.endpoint);
+  assert.equal(restored.host.snapshot().channel.type, 'desk');
+});

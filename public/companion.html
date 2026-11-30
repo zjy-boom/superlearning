@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f1e9" />
+    <title>看山同桌 · 个人助手</title>
+    <link rel="icon" href="/assets/mark.svg" />
+    <link rel="manifest" href="/study.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/kanshan.png" />
+    <link rel="stylesheet" href="/css/companion.css" />
+    <link rel="stylesheet" href="/css/assistant.css" />
+    <link rel="stylesheet" href="/css/workspace.css" />
+    <link rel="stylesheet" href="/css/skill-library.css" />
+    <link rel="stylesheet" href="/css/surfaces.css" />
+    <link rel="stylesheet" href="/css/projects.css" />
+    <script type="module" src="/js/projects.js"></script>
+    <script type="module" src="/js/agent.js"></script>
+    <script type="module" src="/js/heatmap.js"></script>
+    <script type="module" src="/js/companion.js"></script>
+  </head>
+  <body class="agent-shell">
+    <aside class="agent-sidebar" id="sidebar">
+      <div class="agent-brand"><img src="/assets/mark.svg" alt="" /><strong>看山同桌</strong></div>
+      <nav aria-label="工作区" class="workspace-nav">
+        <button class="nav-action" id="home-nav">
+          <span aria-hidden="true">▤</span>学习工作台
+        </button>
+        <button class="nav-action" id="new-chat"><span aria-hidden="true">＋</span>新对话</button>
+        <button class="nav-action" id="open-skills">
+          <span aria-hidden="true">▦</span>技能仓库
+        </button>
+        <button id="open-study" class="nav-action study-open">
+          <span aria-hidden="true">◷</span>学习约定
+        </button>
+        <button class="nav-action" id="open-time">
+          <span aria-hidden="true">▥</span>学习热力图
+        </button>
+      </nav>
+      <section id="project-sidebar" aria-label="项目"></section>
+      <h2>最近对话</h2>
+      <nav id="threads" aria-label="最近对话"></nav>
+      <div class="side-bottom"><i></i>个人工作区</div>
+    </aside>
+    <main class="chat-space">
+      <header class="agent-bar">
+        <button id="toggle-side" aria-label="切换侧栏" aria-expanded="false">☰</button
+        ><strong id="view-title">学习工作台</strong
+        ><button id="file-resource" class="file-resource" hidden>收录到项目</button
+        ><span id="model-status">正在连接</span>
+      </header>
+      <section id="desk-view" class="desk-scroll">
+        <div class="desk-inner">
+          <div class="desk-title">
+            <div>
+              <p class="desk-date" id="desk-date"></p>
+              <h1>学习工作台</h1>
+            </div>
+            <button class="pine-button" id="new-lesson">＋ 新建课堂</button>
+          </div>
+          <article class="course-cover">
+            <div class="cover-copy">
+              <small>示范课堂 · 学习方法</small>
+              <h2>记住一件事，<br />为什么要隔天再学？</h2>
+              <p>用一张单词卡，读懂间隔复习。</p>
+              <button id="demo-lesson">进入课堂 <span aria-hidden="true">→</span></button>
+            </div>
+            <div class="card-stack" aria-hidden="true">
+              <div></div>
+              <div></div>
+              <div><small>复习卡</small><b>间隔复习</b><span>今天　·　明天　·　几天后</span></div>
+            </div>
+          </article>
+          <div class="desk-actions">
+            <button class="study-open">
+              <i aria-hidden="true">◷</i
+              ><span
+                ><strong id="home-goal">和同桌约个时间</strong
+                ><small id="home-wake">设置一次主动提醒</small></span
+              ><b aria-hidden="true">↗</b></button
+            ><button id="desk-chat">
+              <i aria-hidden="true">✎</i
+              ><span><strong>问看山一个问题</strong><small>写作、整理与自由对话</small></span
+              ><b aria-hidden="true">↗</b>
+            </button>
+          </div>
+          <section class="course-list">
+            <h2>我的课堂</h2>
+            <div id="my-lessons" aria-live="polite">正在读取课堂…</div>
+          </section>
+          <p class="workspace-status" id="desk-note" role="status"></p>
+        </div>
+      </section>
+      <section id="reader-view" class="desk-scroll" hidden>
+        <div class="reader-grid">
+          <article class="reader-page">
+            <button class="back-home" id="reader-back">‹ 工作台</button>
+            <p class="reader-meta" id="reader-meta"></p>
+            <h1 id="lesson-title"></h1>
+            <div id="segment-tabs" aria-label="已讲段落"></div>
+            <div class="reading-paper">
+              <div class="segment-heading">
+                <span id="segment-number"></span><small id="segment-mode"></small>
+              </div>
+              <h2 id="segment-title" tabindex="-1"></h2>
+              <div id="segment-body" tabindex="0" aria-label="主讲原文，可选中文字向助教提问"></div>
+              <button id="ask-selection" class="text-action">问助教这一段 ↗</button>
+            </div>
+            <div class="reader-next">
+              <span id="lesson-progress"></span
+              ><button id="lesson-next" class="pine-button">读懂了，下一段 →</button>
+            </div>
+            <button type="button" id="review-later" class="text-action" hidden>
+              和同桌约下次复习 →
+            </button>
+            <p id="reader-note" class="workspace-status" role="status"></p>
+          </article>
+          <aside class="tutor-panel" aria-label="随堂助教">
+            <div class="tutor-heading">
+              <i aria-hidden="true">✦</i>
+              <h2>随堂助教</h2>
+            </div>
+            <p class="tutor-help">选中主讲原文中的词句，在这里提问。读完可以从原处继续。</p>
+            <div id="branch-list"></div>
+            <div id="tutor-active" hidden>
+              <blockquote id="tutor-quote"></blockquote>
+              <div id="tutor-chat" role="log"></div>
+              <form id="tutor-form">
+                <label for="tutor-question">想弄懂什么？</label
+                ><textarea
+                  id="tutor-question"
+                  maxlength="1000"
+                  rows="2"
+                  placeholder="可以换个例子吗？"
+                ></textarea
+                ><button class="pine-button" type="submit">问助教</button>
+              </form>
+            </div>
+            <p class="workspace-status" id="tutor-note" role="status"></p>
+            <button class="text-action" id="return-reading">回到这一段 ↑</button>
+          </aside>
+        </div>
+      </section>
+      <div class="chat-canvas" id="chat-view" hidden>
+        <section class="welcome" id="welcome">
+          <img src="/assets/mark.svg" alt="" />
+          <h1>今天想做什么？</h1>
+        </section>
+        <div id="transcript" role="log" aria-live="polite"></div>
+        <form id="ask-form" class="ask-form">
+          <textarea
+            id="ask"
+            required
+            maxlength="4000"
+            rows="2"
+            aria-label="给看山发消息"
+            placeholder="问个问题，或交代一件事…"
+          ></textarea>
+          <div id="skill-choice" hidden></div>
+          <div class="ask-tools">
+            <button type="button" id="pick-skill">技能</button>
+            <button class="study-open" type="button">◷ 学习约定</button
+            ><button id="ask-send" type="submit" aria-label="发送消息">↑</button>
+          </div>
+        </form>
+        <div class="quick-prompts" id="quick-prompts">
+          <button id="list-starter">整理成清单</button><button id="word-starter">统计字数</button
+          ><button class="study-open">约个学习时间</button>
+        </div>
+        <p id="ask-error" role="status"></p>
+      </div>
+      <section id="skills-view" class="desk-scroll" hidden></section>
+      <section id="projects-view" class="desk-scroll" hidden></section>
+      <section
+        id="setup-view"
+        class="desk-scroll tool-view"
+        aria-labelledby="course-form-title"
+        hidden
+      >
+        <div class="surface-column">
+          <form id="course-form">
+            <div class="drawer-heading">
+              <strong id="course-form-title">新建分段课堂</strong
+              ><button type="button" id="dismiss-course">取消</button>
+            </div>
+            <label for="course-topic">这次想学什么？</label
+            ><input id="course-topic" maxlength="160" required placeholder="例如，读懂条件概率" />
+            <label for="course-source">学习材料</label
+            ><textarea
+              id="course-source"
+              maxlength="16000"
+              rows="5"
+              placeholder="贴入要读的原文或讲义。也可以从示范课堂开始。"
+            ></textarea>
+            <p id="course-guidance"></p>
+            <p role="status" id="course-error"></p>
+            <button class="pine-button" type="submit">开始第一段 →</button>
+          </form>
+        </div>
+      </section>
+      <section id="time-view" class="desk-scroll tool-view" aria-labelledby="time-title" hidden>
+        <div class="surface-column time-surface">
+          <h1 id="time-title">学习热力图</h1>
+          <div class="time-summary">
+            <div><small>本月学习</small><strong id="month-total">—</strong></div>
+            <div><small>有记录的天数</small><strong id="study-days">—</strong></div>
+          </div>
+          <div class="time-split">
+            <section class="month-block" aria-label="月历">
+              <div class="month-nav">
+                <b id="time-month"></b><button id="prev-month" aria-label="上个月">‹</button
+                ><button id="next-month" aria-label="下个月">›</button>
+              </div>
+              <div id="heat-days" class="heat-days" aria-label="每日学习时长"></div>
+              <div class="heat-key" aria-label="绿色越深，学习越久">
+                少 <i></i><i></i><i></i><i></i><i></i> 多
+              </div>
+            </section>
+            <section class="day-block" aria-label="所选日期">
+              <h2 id="day-date"></h2>
+              <strong id="day-total"></strong>
+              <p id="day-details"></p>
+              <details id="manual-panel">
+                <summary>补记时长</summary>
+                <form id="manual-time">
+                  <label
+                    >补记总分钟数<input
+                      id="manual-minutes"
+                      type="number"
+                      min="0"
+                      max="1440"
+                      required /></label
+                  ><button class="soft">保存</button>
+                </form>
+              </details>
+            </section>
+          </div>
+          <div class="time-clock">
+            <span id="clock-readout">未在计时</span
+            ><button id="toggle-time" class="solid" disabled>开始计时</button
+            ><button id="discard-time" class="plain" hidden>放弃本次</button>
+          </div>
+          <div id="discard-check" hidden>
+            放弃本次计时？ <button id="confirm-discard" class="soft">放弃</button>
+            <button id="keep-time" class="plain">继续计时</button>
+          </div>
+          <p id="time-note" role="status"></p>
+        </div>
+      </section>
+      <section id="study-view" class="desk-scroll tool-view" aria-label="学习约定" hidden>
+        <div class="surface-column study-surface">
+          <p id="notice" role="status" class="notice" hidden></p>
+          <span id="status" hidden></span><span id="context" hidden></span>
+          <div class="study-thread">
+            <section class="entry" aria-labelledby="agreement-title">
+              <h2 id="agreement-title">约个学习时间</h2>
+              <details class="channel-options">
+                <summary><span id="channel">正在读取通知设置</span></summary>
+                <p id="channel-help"></p>
+                <div id="phone-settings" hidden>
+                  <button type="button" id="phone-enable" class="soft" hidden>
+                    在这台设备接收通知
+                  </button>
+                  <p id="phone-hint" class="muted" role="status"></p>
+                </div>
+              </details>
+              <p id="loading" class="muted">正在读取约定…</p>
+              <form id="create" hidden>
+                <label for="goal">学习目标</label>
+                <input
+                  id="goal"
+                  name="goal"
+                  required
+                  maxlength="200"
+                  placeholder="比如，写下英文演讲的开场白"
+                />
+                <label for="wake">提醒时间</label>
+                <input id="wake" name="wakeAt" type="datetime-local" step="1" required />
+                <details class="options">
+                  <summary>材料与陪伴偏好</summary>
+                  <div class="options-body">
+                    <label for="material">给看山的材料 <small>选填</small></label>
+                    <textarea
+                      id="material"
+                      name="material"
+                      rows="2"
+                      maxlength="20000"
+                      placeholder="粘贴讲义摘录或作业要求"
+                    ></textarea>
+                    <label for="tone">提醒语气</label>
+                    <select id="tone" name="tone">
+                      <option value="gentle">温和一点</option>
+                      <option value="firm">我拖延时，直接一点</option>
+                    </select>
+                    <div class="follow">
+                      <label for="follow"
+                        ><input id="follow" name="follow" type="checkbox" />
+                        没回时可以再问一次</label
+                      >
+                      <label for="gap" id="gap-field"
+                        ><input
+                          id="gap"
+                          name="gap"
+                          type="number"
+                          min="1"
+                          max="1440"
+                          required
+                          value="10"
+                        />
+                        分钟后</label
+                      >
+                    </div>
+                  </div>
+                </details>
+                <div class="actions primary-actions">
+                  <button class="solid" type="submit">
+                    和看山约好 <span aria-hidden="true">↗</span>
+                  </button>
+                  <button class="plain" type="button" id="quick">一分钟后试一次</button>
+                </div>
+              </form>
+              <div id="current" hidden>
+                <h3 id="current-goal"></h3>
+                <button type="button" class="soft" id="study-to-course">
+                  把这个目标带进课堂 →
+                </button>
+                <time id="current-time" class="agreed-time"></time>
+                <details class="options current-options">
+                  <summary>约定设置</summary>
+                  <dl class="details">
+                    <div>
+                      <dt>联系渠道</dt>
+                      <dd id="current-channel"></dd>
+                    </div>
+                    <div>
+                      <dt>跟进约定</dt>
+                      <dd id="current-follow"></dd>
+                    </div>
+                  </dl>
+                  <div id="manage" class="actions">
+                    <button
+                      type="button"
+                      class="soft"
+                      id="edit-time"
+                      aria-expanded="false"
+                      aria-controls="reschedule"
+                    >
+                      重新约时间
+                    </button>
+                    <button type="button" class="plain" id="pause">暂停提醒</button>
+                  </div>
+                  <form id="reschedule" hidden>
+                    <label for="new-wake">新的约定时间</label>
+                    <input id="new-wake" type="datetime-local" step="1" required />
+                    <div class="actions">
+                      <button class="solid" type="submit">保存新时间</button>
+                    </div>
+                  </form>
+                </details>
+              </div>
+            </section>
+            <section class="inbox" id="inbox-panel" aria-labelledby="inbox-title" hidden>
+              <h2 id="inbox-title">和看山聊聊</h2>
+              <div id="messages" class="messages" aria-label="最近的对话" tabindex="0"></div>
+              <form id="reply">
+                <label class="sr-only" for="reply-text">回看山一句</label>
+                <div class="composer">
+                  <input
+                    id="reply-text"
+                    required
+                    maxlength="2000"
+                    autocomplete="off"
+                    placeholder="说说进度，或直接写下第一句"
+                  />
+                  <button class="solid" type="submit">发送</button>
+                </div>
+              </form>
+            </section>
+            <details class="support" id="draft-panel" hidden>
+              <summary>
+                <span id="draft-title">学习草稿</span><time id="draft-time" class="muted"></time>
+              </summary>
+              <div class="sheet">
+                <h3 id="draft-name" hidden></h3>
+                <p id="draft-body">看山备好的材料会留在这里。</p>
+              </div>
+              <form id="writing" hidden>
+                <label for="writing-text">写下我的第一笔</label>
+                <textarea
+                  id="writing-text"
+                  maxlength="2000"
+                  rows="3"
+                  required
+                  placeholder="写下自己的第一步，可以回来接着写。"
+                ></textarea>
+                <p class="muted writing-help">在纸上写也可以，给同桌回一句进展就好。</p>
+                <div id="writing-conflict" class="conflict" hidden>
+                  <p role="status">有一份新版本。你的输入仍在框中，可以对照后合并。</p>
+                  <p id="writing-latest"></p>
+                  <div class="actions">
+                    <button class="soft" id="writing-merge" type="button">
+                      保留输入，继续合并
+                    </button>
+                    <button class="plain" id="writing-load" type="button">
+                      用最新内容替换输入
+                    </button>
+                  </div>
+                </div>
+                <div class="actions">
+                  <button class="solid" id="writing-save" type="submit">保存我的内容</button
+                  ><span id="writing-status" class="muted" role="status"></span>
+                </div>
+              </form>
+            </details>
+            <details class="support" id="journal-panel" hidden>
+              <summary id="journal-title">同桌的工作记录</summary>
+              <ol id="events" class="events"></ol>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

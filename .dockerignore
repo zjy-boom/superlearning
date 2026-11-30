@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!server/
+!server/**
+!public/
+!public/**
+!tests/
+tests/**
+!tests/study-planner.test.js

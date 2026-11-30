@@ -1,0 +1,11 @@
+.runtime/
+.git/
+node_modules/
+docs/
+output/
+tests/*
+!tests/study-planner.test.js
+coverage/
+.env
+**/.env
+**/.env.*

@@ -1,0 +1,285 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { modelConfigured, reply } from './coach.js';
+import { openStudyHost } from './study-host.js';
+import { createTelegramChannel } from './study-telegram.js';
+import { openReview } from './review.js';
+
+const publicRoot = fileURLToPath(new URL('../public/', import.meta.url));
+const types = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+};
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const send = (res, status, data) => {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(data));
+};
+
+async function readJson(req, limit = 32768) {
+  if (!req.headers['content-type']?.startsWith('application/json'))
+    throw fail(415, '请发送 JSON。');
+  let bytes = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > limit) throw fail(413, '消息太长。');
+    chunks.push(chunk);
+  }
+  let data;
+  try {
+    data = JSON.parse(Buffer.concat(chunks).toString());
+  } catch {
+    throw fail(400, '消息格式有误。');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw fail(400, '消息格式有误。');
+  return data;
+}
+
+async function readContext(req) {
+  const data = await readJson(req);
+  if (typeof data.input !== 'string' || !data.input.trim() || data.input.length > 600)
+    throw fail(400, '请输入 1 至 600 字。');
+  const short = (value) => (typeof value === 'string' ? value.slice(0, 600) : '');
+  return {
+    input: data.input.trim(),
+    goal: short(data.goal),
+    lastNote: short(data.lastNote),
+    history: (Array.isArray(data.history) ? data.history : [])
+      .slice(-8)
+      .filter((m) => m && ['user', 'assistant'].includes(m.role) && typeof m.text === 'string')
+      .map((m) => ({ role: m.role, text: short(m.text) })),
+  };
+}
+
+export function createServer(env = process.env, personalHost = null, review = null) {
+  let active = 0;
+  let modelCalls = [];
+  return http.createServer(async (req, res) => {
+    try {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      );
+      let pathname = new URL(req.url, 'http://localhost').pathname;
+      if (pathname === '/healthz' && req.method === 'GET') return send(res, 200, { ready: true });
+      let companion = personalHost;
+      if (review) {
+        if (req.headers.host !== review.origin.host) throw fail(403, '体验地址不匹配。');
+        if (req.method === 'POST' && req.headers.origin !== review.origin.origin)
+          throw fail(403, '请从评委体验页提交。');
+        const session = review.session(req.headers.cookie);
+        if (pathname === '/api/review/login' && req.method === 'POST') {
+          const { code } = await readJson(req);
+          const token = review.login(code);
+          if (!token) throw fail(401, '体验码无效，请使用参赛材料里的测试账号。');
+          res.setHeader(
+            'Set-Cookie',
+            'review=' +
+              token +
+              '; Path=/; SameSite=Strict; HttpOnly; Max-Age=2592000' +
+              (review.origin.protocol === 'https:' ? '; Secure' : ''),
+          );
+          return send(res, 200, { ok: true });
+        }
+        if (pathname === '/') pathname = session ? '/companion.html' : '/review.html';
+        if (pathname === '/companion.html' && !session) {
+          res.writeHead(302, { Location: '/review.html', 'Cache-Control': 'no-store' });
+          return res.end();
+        }
+        if (pathname.startsWith('/api/companion/') || pathname === '/api/review/phone') {
+          if (!session) throw fail(401, '请先输入评委体验码。');
+          companion = session.host;
+        }
+        if (pathname === '/api/review/phone') {
+          if (req.method === 'POST') {
+            const data = await readJson(req);
+            if (data.subscription === null) await session.unbind(data.endpoint);
+            else await session.bind(data.subscription);
+          } else if (req.method !== 'GET') throw fail(405, '请求方法无效。');
+          return send(res, 200, session.pushInfo());
+        }
+        if (pathname === '/api/chat' || pathname === '/index.html')
+          throw fail(404, '请使用评委学习桌。');
+      }
+      if (pathname.startsWith('/api/companion/')) {
+        const localAddress = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
+          req.socket.remoteAddress,
+        );
+        const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
+        if (
+          !review &&
+          (!localAddress || !localHost || req.headers.forwarded || req.headers['x-forwarded-for'])
+        )
+          throw fail(403, '此学习桌仅供本机或私有 SSH 转发使用。');
+        if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
+          throw fail(403, '请求来源无效。');
+        if (!companion) throw fail(503, '督学工作区尚未启动。');
+        if (pathname === '/api/companion/projects' && req.method === 'GET')
+          return send(res, 200, companion.projects());
+        if (pathname === '/api/companion/skills' && req.method === 'GET')
+          return send(res, 200, companion.skills());
+        if (pathname === '/api/companion/lessons' && req.method === 'GET') {
+          const id = new URL(req.url, 'http://localhost').searchParams.get('id');
+          return send(
+            res,
+            200,
+            id === null ? await companion.lessons.list() : await companion.lessons.get(id),
+          );
+        }
+        if (pathname === '/api/companion/time' && req.method === 'GET')
+          return send(res, 200, companion.studyTime());
+        if (pathname === '/api/companion/chats' && req.method === 'GET')
+          return send(res, 200, { threads: companion.chats(), model: modelConfigured(env) });
+        if (pathname === '/api/companion/state' && req.method === 'GET')
+          return send(res, 200, { ...companion.snapshot(), reviewMode: !!review });
+        if (req.method !== 'POST') throw fail(405, '请求方法无效。');
+        const data = await readJson(req, 96 * 1024);
+        switch (pathname) {
+          case '/api/companion/projects':
+            return send(res, 200, await companion.changeProjects(data));
+          case '/api/companion/skills':
+            return send(res, 200, await companion.changeSkills(data));
+          case '/api/companion/lessons':
+            return send(res, 201, await companion.lessons.start(data));
+          case '/api/companion/lessons/next':
+            return send(res, 200, await companion.lessons.next(data));
+          case '/api/companion/lessons/tutor':
+            return send(res, 200, await companion.lessons.tutor(data));
+          case '/api/companion/lessons/finish':
+            return send(res, 200, await companion.lessons.finish(data));
+          case '/api/companion/time':
+            return send(res, 200, await companion.changeStudyTime(data));
+          case '/api/companion/chats':
+            return send(res, 200, await companion.chat(data));
+          case '/api/companion/agreements':
+            return send(res, 201, await companion.create(data));
+          case '/api/companion/reply':
+            return send(res, 200, await companion.receive(data.text));
+          case '/api/companion/writing':
+            return send(res, 200, await companion.write(data));
+          case '/api/companion/reschedule':
+            return send(res, 200, await companion.reschedule(data.wakeAt));
+          case '/api/companion/pause':
+            return send(res, 200, await companion.pause());
+          default:
+            throw fail(404, '页面不存在。');
+        }
+      }
+      if (pathname === '/api/status' && req.method === 'GET')
+        return send(res, 200, {
+          mode: modelConfigured(env) ? 'model' : 'local',
+          studyAgent: 'opendot-pi-durable',
+        });
+      if (pathname === '/api/chat' && req.method === 'POST') {
+        if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
+          throw fail(403, '请求来源无效。');
+        const context = await readContext(req);
+        if (modelConfigured(env)) {
+          modelCalls = modelCalls.filter((t) => Date.now() - t < 60_000);
+          if (active >= 4 || modelCalls.length >= 30)
+            throw fail(429, '同桌正在处理其他消息，请稍后重试。');
+          modelCalls.push(Date.now());
+        }
+        active++;
+        try {
+          return send(res, 200, await reply(context, env));
+        } finally {
+          active--;
+        }
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw fail(405, '请求方法无效。');
+      const name =
+        pathname === '/' ? (personalHost ? 'companion.html' : 'index.html') : pathname.slice(1);
+      if (
+        !/^(index\.html|companion\.html|review\.html|study-sw\.js|study\.webmanifest|style\.css|css\/[a-z-]+\.css|js\/[a-z-]+\.js|assets\/[a-z-]+\.(png|svg))$/.test(
+          name,
+        )
+      )
+        throw fail(404, '页面不存在。');
+      const file = await readFile(path.join(publicRoot, name));
+      res.writeHead(200, {
+        'Cache-Control': 'no-cache',
+        'Content-Type':
+          types[path.extname(name)] + (name.endsWith('.png') ? '' : '; charset=utf-8'),
+      });
+      res.end(req.method === 'HEAD' ? undefined : file);
+    } catch (error) {
+      send(res, error.status || (error.code === 'ENOENT' ? 404 : 500), {
+        error: error.status ? error.message : '资源暂时不可用。',
+      });
+    }
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 4173);
+  const railway = Boolean(process.env.RAILWAY_ENVIRONMENT_ID);
+  const host = process.env.HOST || (railway ? '0.0.0.0' : '127.0.0.1');
+  if (railway && !process.env.REVIEW_ORIGIN && process.env.RAILWAY_PUBLIC_DOMAIN)
+    process.env.REVIEW_ORIGIN = 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN;
+  if (
+    railway &&
+    (!process.env.REVIEW_CODES ||
+      !process.env.REVIEW_ORIGIN ||
+      !process.env.RAILWAY_VOLUME_MOUNT_PATH)
+  )
+    throw new Error('Railway 工作区需要公网域名、持久卷和 REVIEW_CODES。');
+  const root = fileURLToPath(new URL('../.runtime/companion/', import.meta.url));
+  const review =
+    process.env.REVIEW_ORIGIN || process.env.REVIEW_CODES
+      ? await openReview({
+          dir:
+            process.env.REVIEW_DATA_DIR ||
+            process.env.RAILWAY_VOLUME_MOUNT_PATH ||
+            path.join(root, '..', 'review'),
+          env: process.env,
+        })
+      : null;
+  const companion = review
+    ? null
+    : await openStudyHost({
+        dir: process.env.STUDY_DATA_DIR || root,
+        env: process.env,
+      });
+  let telegram;
+  if (!review && (process.env.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_CHAT_ID)) {
+    telegram = createTelegramChannel({
+      token: process.env.TELEGRAM_BOT_TOKEN,
+      chatId: process.env.TELEGRAM_CHAT_ID,
+      onReply: ({ id, text }) => companion.receive(text, id),
+      readOffset: companion.readOffset,
+      saveOffset: companion.saveOffset,
+      onError: (err) => console.error(err.message),
+    });
+    companion.setChannel(telegram);
+  }
+  const server = createServer(process.env, companion, review);
+  server.listen(port, host, () => {
+    (review || companion).start();
+    telegram?.start();
+    console.log(
+      '看山同桌已启动 ' +
+        (review?.origin.origin || 'http://' + host + ':' + server.address().port) +
+        (review ? '/review.html' : '/companion.html'),
+    );
+  });
+  async function stop() {
+    await telegram?.stop();
+    await (review || companion).stop();
+    server.close();
+  }
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+}

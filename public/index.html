@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f6f7ef" />
+    <title>看山同桌 · 自习桌</title>
+    <link rel="icon" href="/assets/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="/assets/mark.svg" alt="" />
+        <div><b>看山同桌</b><small>STUDY MATE</small></div>
+      </div>
+      <nav aria-label="工作区">
+        <button data-view="desk" class="nav active"><i data-icon="desk"></i>自习桌</button>
+        <a href="/companion.html" class="nav companion-link"><i data-icon="clock"></i>督学约定</a>
+        <button data-view="plan" class="nav"><i data-icon="plan"></i>学习计划</button>
+        <button data-view="journal" class="nav"><i data-icon="book"></i>学习手记</button>
+      </nav>
+      <div class="side-foot">
+        <button id="settings" class="nav"><i data-icon="settings"></i>陪伴设置</button>
+        <div class="profile">
+          <span>学</span>
+          <div><b>自习生</b><small>本机学习空间</small></div>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <header class="page-header">
+        <div>
+          <div class="kicker">
+            <span class="line"></span><span id="section-en">STUDY DESK</span>
+          </div>
+          <h1 id="page-title">我的自习桌</h1>
+        </div>
+        <div class="date"><i data-icon="calendar"></i><span id="today"></span></div>
+      </header>
+      <section id="desk" class="dashboard" aria-label="自习桌">
+        <article class="hero">
+          <div class="hill hill-back"></div>
+          <div class="hill hill-front"></div>
+          <div class="orbit"></div>
+          <span class="spark sp1">✦</span><span class="spark sp2">✧</span>
+          <img class="hero-mascot" src="/assets/kanshan.png" alt="手持扳手和盾牌的学习伙伴刘看山" />
+          <div class="hero-text">
+            <div class="presence"><em></em>同桌已就位</div>
+            <h2>嗨，我是看山。<br />一起自习吧！</h2>
+            <p id="hero-copy">今天想学点什么？我陪你迈出第一步。</p>
+            <button id="talk" class="btn hero-btn">
+              <i data-icon="chat"></i>和看山聊聊<i data-icon="arrow"></i>
+            </button>
+          </div>
+        </article>
+        <article class="timer">
+          <div class="card-head">
+            <div class="icon-title">
+              <i data-icon="clock"></i>
+              <h2>专注时钟</h2>
+            </div>
+            <button
+              id="duration"
+              class="icon-button"
+              aria-label="调整专注时长"
+              title="调整专注时长"
+            >
+              <i data-icon="sliders"></i>
+            </button>
+          </div>
+          <div id="timer-face">25<span>:</span>00</div>
+          <div class="timer-label" id="timer-label">准备开始专注</div>
+          <div class="timer-actions">
+            <button class="btn primary" id="timer-main"><i data-icon="play"></i>开始专注</button
+            ><button class="btn secondary" id="stop" hidden>收尾</button>
+          </div>
+        </article>
+        <article class="panel plan-panel">
+          <div class="panel-top">
+            <div class="icon-title">
+              <span class="icon-tile"><i data-icon="plan"></i></span>
+              <h2>今日计划</h2>
+            </div>
+            <button class="text-btn" data-action="add"><i data-icon="plus"></i>添加任务</button>
+          </div>
+          <div class="plan-meta"><span>完成进度</span><b id="progress-count">0 / 0</b></div>
+          <div class="progress-track"><div id="progress-fill"></div></div>
+          <div id="desk-tasks"></div>
+        </article>
+        <article class="panel chat-panel" id="chat-panel">
+          <div class="panel-top">
+            <div class="icon-title">
+              <span class="icon-tile coral"><i data-icon="chat"></i></span>
+              <h2>同桌对话</h2>
+            </div>
+            <span class="mode" id="mode">本地陪伴</span>
+          </div>
+          <div class="chat-log" id="chat-log" role="log" aria-label="与看山的对话"></div>
+          <div class="chips">
+            <button data-prompt="帮我拆解目标"><i data-icon="spark"></i>拆解目标</button
+            ><button data-prompt="我卡住了">我卡住了</button>
+          </div>
+          <form class="composer" id="chat-form">
+            <input
+              id="chat-input"
+              aria-label="发给看山的消息"
+              maxlength="600"
+              autocomplete="off"
+              placeholder="跟看山说说…"
+            /><button aria-label="发送消息" title="发送消息"><i data-icon="send"></i></button>
+          </form>
+        </article>
+      </section>
+      <section id="plan" hidden class="panel wide">
+        <div class="panel-top">
+          <h2>我的任务</h2>
+          <button class="btn primary" data-action="add"><i data-icon="plus"></i>添加任务</button>
+        </div>
+        <div id="all-tasks"></div>
+      </section>
+      <section id="journal" hidden class="panel wide">
+        <div class="panel-top">
+          <h2>专注记录</h2>
+          <span id="totals" class="muted"></span>
+        </div>
+        <div id="records"></div>
+      </section>
+      <footer>
+        <span class="foot-dot"></span>看山同桌<span class="foot-rule"></span>知乎黑客松 S3 ·
+        学习陪伴作品
+      </footer>
+    </main>
+    <dialog id="dialog">
+      <div class="dialog-head">
+        <h2 id="dialog-title"></h2>
+        <button id="close" class="icon-button" aria-label="关闭">×</button>
+      </div>
+      <div id="dialog-content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

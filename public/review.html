@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#24358b" />
+    <title>看山 · 进入工作区</title>
+    <link rel="icon" href="/assets/mark.svg" />
+    <link rel="manifest" href="/study.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/kanshan.png" />
+    <link rel="stylesheet" href="/css/companion.css" />
+    <script type="module" src="/js/review.js"></script>
+  </head>
+  <body>
+    <main class="review-entry">
+      <img src="/assets/mark.svg" alt="" width="38" height="38" />
+      <h1>进入你的工作区</h1>
+      <p>
+        iPhone 请先用 Safari
+        把此页添加到主屏幕，再从图标进入。支持网页推送的安卓浏览器可以直接进入。
+      </p>
+      <form id="enter-review">
+        <label for="review-code">工作区访问码</label>
+        <input
+          id="review-code"
+          type="password"
+          autocomplete="current-password"
+          required
+          maxlength="128"
+        />
+        <button class="solid" type="submit">继续</button>
+        <p id="review-error" role="status"></p>
+      </form>
+    </main>
+  </body>
+</html>

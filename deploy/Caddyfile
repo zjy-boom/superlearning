@@ -1,0 +1,3 @@
+{$STUDY_DOMAIN} {
+    reverse_proxy study:4173
+}

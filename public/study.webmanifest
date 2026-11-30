@@ -1,0 +1,11 @@
+{
+  "id": "/companion.html",
+  "name": "看山同桌 · 学习约定簿",
+  "short_name": "看山同桌",
+  "start_url": "/companion.html",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#24358b",
+  "background_color": "#f4f1e9",
+  "icons": [{ "src": "/assets/mark.svg", "type": "image/svg+xml", "sizes": "any" }]
+}

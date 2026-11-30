@@ -1,0 +1,74 @@
+{
+  "name": "helson-stack",
+  "version": "1.0.0",
+  "displayName": "Helson Stack (hstack)",
+  "prefix": "hs",
+  "repository": "https://github.com/helson-lin/helson-stack",
+  "description": "面向 AI Agent 工程师的开源源码理解与求职闭环 Skill 栈（5 把核心手术刀 + 1 总控 + 开源 PR 与一键热更新）。",
+  "skills": [
+    {
+      "name": "hs",
+      "path": "skills/hs",
+      "group": "core",
+      "title": "Helson Stack 总控导航",
+      "triggers": ["/hs", "/hstack", "全流程求职", "帮我按顺序走一遍"],
+      "summary": "判断当前进度，按需串联 hs-xray → hs-state → hs-story → hs-resume → hs-grill，统一管理 ./career-artifacts/。"
+    },
+    {
+      "name": "hs-xray",
+      "path": "skills/hs-xray",
+      "group": "understand",
+      "title": "源码透视与交互式架构导学",
+      "triggers": ["/hs-xray", "透视这个仓库", "画架构图", "源码导读", "生成导学HTML"],
+      "summary": "适用于任意本地仓库：Monorepo 降噪 + 11 维四态源码审计 + How/Why 历史考古 + 零依赖编译交互式 HTML 导学页（可选联动 Archify / 分课）。"
+    },
+    {
+      "name": "hs-state",
+      "path": "skills/hs-state",
+      "group": "understand",
+      "title": "状态机、不变量与爆炸半径深挖",
+      "triggers": ["/hs-state", "画状态机", "分析状态机", "爆炸半径", "找死锁和并发坑"],
+      "summary": "借鉴 Cursor pstack /statechart 与 /blast-radius：提炼人话状态机（≤20边）、系统不变量与最短故障破防路径，自动挂载进交互式 HTML 导学页。"
+    },
+    {
+      "name": "hs-story",
+      "path": "skills/hs-story",
+      "group": "master",
+      "title": "源码级示范面经与个人贡献补证",
+      "triggers": ["/hs-story", "生成示范面经", "业务五问", "技术九问", "划清个人贡献", "开源微改造"],
+      "summary": "输出 1–2 分钟业务五问第一人称示范口播 + 技术九问源码级示范回答 + 红线防吹穿表；结合 Git/AI 对话划清个人边界，0 提交开源项目自动定制 3 个微改造破局任务。"
+    },
+    {
+      "name": "hs-resume",
+      "path": "skills/hs-resume",
+      "group": "deliver",
+      "title": "防同质化简历引擎与本地跑分",
+      "triggers": ["/hs-resume", "写简历", "JD匹配", "解决同质化", "消灭XX%", "生成简历HTML"],
+      "summary": "融合 JD 匹配定调 + 六层建模 + 22 行业路由 + unslop 防同质化 + 实测跑分消灭 XX% + 多项目 Ledger v2 + MD/HTML 自动体检 + 单页可编辑 HTML/PDF + HR 开场白。"
+    },
+    {
+      "name": "hs-grill",
+      "path": "skills/hs-grill",
+      "group": "verify",
+      "title": "1v1 压力模拟面试官",
+      "triggers": ["/hs-grill", "模拟面试", "把简历问穿", "面试预测", "弱项复练"],
+      "summary": "关掉示范稿真压测：Predict / Grill / Review / Retry + 业务五问通关 + 技术九问反事实追问 + 5 级证据阶梯 + 卡壳直链八股模块与源码行号并回写 Ledger。"
+    },
+    {
+      "name": "hs-pr",
+      "path": "skills/hs-pr",
+      "group": "utility",
+      "title": "真实开源贡献与规范提 PR",
+      "triggers": ["/hs-pr", "提PR", "找开源Issue", "开源贡献", "帮我提交PR"],
+      "summary": "定位可执行开源 Issue → 生成最小修复 Diff 并跑通测试 → 编写规范 PR 描述 → 经用户逐项确认后再 push/提 PR，并沉淀真实贡献证据。"
+    },
+    {
+      "name": "hs-update",
+      "path": "skills/hs-update",
+      "group": "utility",
+      "title": "一键检查更新与环境体检",
+      "triggers": ["/hs-update", "更新skill", "升级hstack", "检查skill状态"],
+      "summary": "检查 Helson Stack 远端最新版本与变更日志，无损热更新全部已装 Agent 平台并运行 doctor 健康体检。"
+    }
+  ]
+}

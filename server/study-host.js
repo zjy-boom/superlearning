@@ -1,0 +1,513 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createAgreement, decideReply, prepareDraft } from './study-policy.js';
+import { chooseInvitation } from './study-planner.js';
+import { interpretMessage } from './study-dialogue.js';
+import { modelConfigured } from './coach.js';
+import { chatAnswer, editSkills, listSkills } from './skills.js';
+import { createLessonService } from './lesson.js';
+import { listProjects, editProjects, placeItem } from './projects.js';
+import { changeTime, emptyTime } from './study-time.js';
+
+const initial = () => ({
+  format: 1,
+  agreement: null,
+  draft: null,
+  messages: [],
+  events: [],
+  history: [],
+  pending: [],
+  nextWake: null,
+  round: 0,
+  lastStop: '',
+  telegramOffset: 0,
+  lastInbound: null,
+});
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const copy = (value) => structuredClone(value);
+const event = (s, at, label) => s.events.push({ id: randomUUID(), at, label });
+const message = (s, at, role, text) => s.messages.push({ id: randomUUID(), at, role, text });
+
+async function replaceFile(file, data) {
+  const temp = file + '.writing';
+  await writeFile(temp, data, { mode: 0o600 });
+  await rename(temp, file);
+}
+
+export async function openStudyHost({ dir, now = Date.now, env = {}, plan = chooseInvitation }) {
+  await mkdir(path.join(dir, 'drafts'), { recursive: true });
+  const file = path.join(dir, 'state.json');
+  let state;
+  try {
+    state = JSON.parse(await readFile(file, 'utf8'));
+    if (state.format !== 1 || !Array.isArray(state.pending))
+      throw new Error('学习工作区格式不正确');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    state = initial();
+  }
+  let queue = Promise.resolve();
+  let channel = null;
+  let answering = false;
+  let ticking = false;
+  let delivering = false;
+  const improving = new Set();
+  let stopped = false;
+  let timer;
+  function update(fn) {
+    const work = queue.then(async () => {
+      const next = copy(state);
+      const changed = await fn(next);
+      if (changed === false) return;
+      await replaceFile(file, JSON.stringify(next));
+      state = next;
+    });
+    queue = work.catch(() => {});
+    return work;
+  }
+  function snapshot() {
+    return copy({
+      agreement: state.agreement,
+      draft: state.draft,
+      events: state.events.slice(-60),
+      messages: state.messages.slice(-60),
+      channel: { type: channel ? channel.type || 'telegram' : 'desk' },
+    });
+  }
+  function current(s) {
+    if (!s.agreement || s.agreement.status === 'closed') throw fail(409, '请先建立一个学习约定。');
+    return s.agreement;
+  }
+  function revise(s) {
+    s.agreement.version++;
+    s.nextWake = null;
+    s.pending = s.pending.filter((item) => item.status === 'sending');
+  }
+  function tell(s, at, text, notify) {
+    message(s, at, 'companion', text);
+    if (notify && channel)
+      s.pending.push({
+        id: randomUUID(),
+        version: s.agreement.version,
+        goalId: s.agreement.id,
+        text,
+        status: 'queued',
+        expiresAt: at + 15 * 60_000,
+      });
+  }
+  function schedule(s, when) {
+    revise(s);
+    s.agreement.status = 'scheduled';
+    s.agreement.wakeAt = when;
+    s.nextWake = when;
+    s.round = 0;
+    s.draft = null;
+  }
+  function pause(s, at) {
+    revise(s);
+    s.agreement.status = 'paused';
+    event(s, at, '已暂停，本轮待发邀请已取消');
+  }
+  async function create(input) {
+    await update((s) => {
+      if (s.agreement && s.agreement.status !== 'closed')
+        throw fail(409, '已有进行中的约定，可以改约或结束。');
+      const at = now();
+      let agreement;
+      try {
+        agreement = createAgreement(input, at);
+      } catch (error) {
+        throw fail(400, error.message);
+      }
+      if (s.agreement)
+        s.history.push({
+          agreement: s.agreement,
+          messages: s.messages,
+          events: s.events,
+          draft: s.draft,
+        });
+      s.agreement = {
+        ...agreement,
+        id: randomUUID(),
+        version: 1,
+        status: 'scheduled',
+        writing: '',
+        writingRevision: 0,
+      };
+      s.events = [];
+      s.messages = [];
+      s.lastStop = '';
+      s.round = 0;
+      s.draft = null;
+      s.pending = [];
+      s.nextWake = agreement.wakeAt;
+      event(s, at, '已记下目标和本次联系约定');
+    });
+    return snapshot();
+  }
+  async function reschedule(when) {
+    await update((s) => {
+      const a = current(s);
+      let next;
+      try {
+        next = createAgreement({ ...a, wakeAt: when }, now());
+      } catch (error) {
+        throw fail(400, error.message);
+      }
+      schedule(s, next.wakeAt);
+      event(s, now(), '已改约，旧提醒作废');
+    });
+    return snapshot();
+  }
+  async function write({ text, agreementId, writingRevision }) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 2000)
+      throw fail(400, '请写下 1 至 2000 字。');
+    await update(async (s) => {
+      const a = current(s);
+      if (a.id !== agreementId || (a.writingRevision || 0) !== writingRevision)
+        throw fail(409, '这份草稿已有更新，请核对后再次保存。');
+      const revision = writingRevision + 1;
+      await replaceFile(path.join(dir, 'drafts', a.id + '-student-' + revision + '.md'), text);
+      revise(s);
+      a.writingRevision = revision;
+      a.writing = text;
+      if (a.status !== 'paused') a.status = 'engaged';
+      event(s, now(), '学生保存了自己的文字，本轮开工提醒已收住');
+    });
+    return snapshot();
+  }
+  async function receive(text, inboundId = null) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
+      if (inboundId) return snapshot();
+      throw fail(400, '请输入 1 至 2000 字。');
+    }
+    let dialogue;
+    await update((s) => {
+      if (inboundId && s.lastInbound === inboundId) return false;
+      if (inboundId) s.lastInbound = inboundId;
+      if (inboundId && (!s.agreement || s.agreement.status === 'closed')) return;
+      const a = current(s);
+      const at = now();
+      const value = text.trim();
+      message(s, at, 'student', value);
+      const result = decideReply(a, value);
+      let reply = result.reply;
+      if (result.kind === 'pause') pause(s, at);
+      else if (result.kind === 'finished') {
+        revise(s);
+        a.status = 'closed';
+        event(s, at, '学生确认完成，已结束约定');
+      } else if (result.kind === 'reschedule' || result.kind === 'resume') {
+        const minutes = value.match(/(\d{1,3})\s*分钟(?:之后|以后|后|再来)/);
+        if (minutes && Number(minutes[1]) > 0) {
+          schedule(s, at + Number(minutes[1]) * 60_000);
+          event(s, at, '学生确认新的联系时间');
+          reply = '记好了，我会在 ' + Number(minutes[1]) + ' 分钟后来找你。';
+        } else {
+          pause(s, at);
+          reply = '原来的提醒已经停了。想接着约，可以回“改到10分钟后”，或在学习桌选时间。';
+        }
+      } else {
+        const wasPaused = a.status === 'paused';
+        revise(s);
+        if (result.stopPoint) s.lastStop = result.stopPoint;
+        a.status = wasPaused
+          ? 'paused'
+          : ['started', 'progress'].includes(result.kind)
+            ? 'engaged'
+            : 'quiet';
+        if (result.progress) event(s, at, '学生自述进展 · ' + result.progress);
+        if (result.stopPoint) event(s, at, '学生留下停点 · ' + result.stopPoint);
+        if (!result.progress && !result.stopPoint)
+          event(s, at, '已收到学生回复，本轮开工提醒已收住');
+      }
+      tell(s, at, reply, Boolean(inboundId));
+      if (result.kind === 'message' && modelConfigured(env)) {
+        dialogue = {
+          id: a.id,
+          version: a.version,
+          messageId: s.messages.at(-1).id,
+          outId: inboundId ? s.pending.at(-1)?.id : null,
+          context: {
+            agreement: copy(a),
+            text: value,
+            lastStop: s.lastStop,
+            history: s.messages.slice(-10, -2),
+          },
+        };
+        if (dialogue.outId) improving.add(dialogue.outId);
+      }
+    });
+    if (dialogue) {
+      try {
+        const interpreted = await interpretMessage(dialogue.context, env);
+        if (interpreted)
+          await update((s) => {
+            if (
+              stopped ||
+              s.agreement.id !== dialogue.id ||
+              s.agreement.version !== dialogue.version
+            )
+              return false;
+            const out = s.pending.find((item) => item.id === dialogue.outId);
+            if (dialogue.outId && out?.status !== 'queued') return false;
+            const last = s.messages.find((item) => item.id === dialogue.messageId);
+            if (!last) return false;
+            last.text = interpreted.reply;
+            if (out) out.text = interpreted.reply;
+            if (interpreted.progress && ['started', 'progress'].includes(interpreted.kind)) {
+              if (s.agreement.status !== 'paused') s.agreement.status = 'engaged';
+              event(s, now(), '学生自述进展 · ' + interpreted.progress);
+            }
+            if (interpreted.stopPoint) {
+              s.lastStop = interpreted.stopPoint;
+              event(s, now(), '学生留下停点 · ' + interpreted.stopPoint);
+            }
+          });
+      } finally {
+        improving.delete(dialogue.outId);
+      }
+    }
+    await flush();
+    return snapshot();
+  }
+  async function flush() {
+    if (delivering || !channel || stopped || !state.pending.some((x) => x.status === 'queued'))
+      return;
+    delivering = true;
+    try {
+      while (!stopped) {
+        let out;
+        await update((s) => {
+          const item = s.pending.find((x) => x.status === 'queued' && !improving.has(x.id));
+          if (!item) return false;
+          if (
+            item.goalId !== s.agreement?.id ||
+            item.version !== s.agreement.version ||
+            item.expiresAt < now()
+          ) {
+            s.pending = s.pending.filter((x) => x.id !== item.id);
+            return;
+          }
+          item.status = 'sending';
+          out = { ...item };
+        });
+        if (!out) break;
+        let accepted = false;
+        try {
+          accepted = (await channel.send(out.text)).accepted === true;
+        } catch {
+          /* status unknown */
+        }
+        if (stopped) return;
+        await update((s) => {
+          s.pending = s.pending.filter((x) => x.id !== out.id);
+          if (s.agreement?.id !== out.goalId) return;
+          event(
+            s,
+            now(),
+            accepted ? '手机渠道已受理消息，送达状态未知' : '手机投递结果未知，消息已留在学习桌',
+          );
+          if (!accepted && s.agreement.version === out.version) {
+            s.nextWake = null;
+            if (s.agreement.status === 'invited') s.agreement.status = 'quiet';
+          }
+        });
+      }
+    } finally {
+      delivering = false;
+    }
+  }
+  // The planner can take seconds. Replies and pauses stay writable while it runs.
+  async function tick() {
+    if (ticking || stopped) return;
+    ticking = true;
+    try {
+      await queue;
+      const a = state.agreement;
+      const due = state.nextWake;
+      if (!a || due === null || !['scheduled', 'invited'].includes(a.status)) return;
+      const same = (s) =>
+        !stopped &&
+        s.agreement?.id === a.id &&
+        s.agreement.version === a.version &&
+        s.nextWake === due;
+      if (due + 15 * 60_000 < now()) {
+        await update((s) => {
+          if (!same(s)) return false;
+          revise(s);
+          s.agreement.status = 'quiet';
+          event(s, now(), '服务恢复时已错过约定，请重新选择联系时间');
+        });
+        return;
+      }
+      if (!state.draft && now() >= due - 5 * 60_000) {
+        await update(async (s) => {
+          if (!same(s)) return false;
+          const draft = prepareDraft(a, s.lastStop);
+          const filename = a.id + '-' + a.version + '.md';
+          await replaceFile(path.join(dir, 'drafts', filename), draft.body);
+          s.draft = { ...draft, filename, createdAt: now() };
+          event(s, now(), '已在工作区保存本次学习草稿');
+        });
+      }
+      if (due > now() || !same(state)) return;
+      const followUp = state.round > 0;
+      const decision = await plan(
+        a,
+        {
+          followUp,
+          due,
+          lastStop: state.lastStop,
+          prepared: !!state.draft,
+          draft: state.draft?.body,
+          recentMessages: state.messages
+            .slice(-8)
+            .map(({ role, text, at }) => ({ role, text: text.slice(0, 500), at })),
+          databasePath: path.join(dir, 'opendot', a.id + '-' + a.version + '-' + due + '.sqlite'),
+        },
+        env,
+      );
+      await update((s) => {
+        if (!same(s)) return false;
+        s.nextWake = null;
+        if (decision.action === 'wait') {
+          s.agreement.status = 'quiet';
+          event(
+            s,
+            now(),
+            decision.mode === 'unavailable'
+              ? 'OpenDot 模型调用失败，本轮未发送'
+              : '同桌决定安静，已结束本轮跟进' +
+                  (decision.mode === 'model' ? ' · OpenDot 模型判断' : ''),
+          );
+          return;
+        }
+        tell(s, now(), decision.text, true);
+        s.round++;
+        s.agreement.status = 'invited';
+        event(
+          s,
+          now(),
+          (followUp ? '本轮跟进' : '到约邀请') +
+            '已写入学习桌 · ' +
+            ({ local: '本地策略', model: 'OpenDot 模型判断', fallback: '模型暂不可用，本地接续' }[
+              decision.mode
+            ] || '督学策略'),
+        );
+        if (!followUp && a.maxFollowUps > 0) s.nextWake = now() + a.followUpMinutes * 60_000;
+      });
+    } finally {
+      ticking = false;
+      await flush();
+    }
+  }
+  if (state.pending.some((x) => x.status === 'sending')) {
+    await update((s) => {
+      const affectsCurrent = s.pending.some(
+        (x) =>
+          x.status === 'sending' &&
+          x.goalId === s.agreement?.id &&
+          x.version === s.agreement.version,
+      );
+      s.pending = s.pending.filter((x) => x.status !== 'sending');
+      if (affectsCurrent) {
+        s.nextWake = null;
+        if (s.agreement.status === 'invited') s.agreement.status = 'quiet';
+        event(s, now(), '重启前的手机投递结果未知，本轮不再推送');
+      }
+    });
+  }
+  return {
+    studyTime: () => copy(state.studyTime || emptyTime()),
+    async changeStudyTime(data) {
+      await update((s) => {
+        s.studyTime ||= emptyTime();
+        changeTime(s.studyTime, data, now());
+      });
+      return copy(state.studyTime);
+    },
+    lessons: createLessonService({ read: () => state, update, env, now }),
+    projects: () => listProjects(state),
+    async changeProjects(data) {
+      await update((state) => editProjects(state, data));
+      return listProjects(state);
+    },
+    skills: () => listSkills(state, env),
+    async changeSkills(data) {
+      await update((s) => editSkills(s, data));
+      return listSkills(state, env);
+    },
+    chats: () => copy(state.chats || []),
+    async chat({ id, text, skillId, location }) {
+      if (typeof text !== 'string' || !text.trim() || text.length > 4000)
+        throw fail(400, '请输入 1 至 4000 字。');
+      if (answering) throw fail(429, '还有一条消息正在处理。');
+      const thread = id && state.chats?.find((c) => c.id === id);
+      if (id && !thread) throw fail(404, '这段对话不存在。');
+      if (!thread && (state.chats?.length || 0) >= 100)
+        throw fail(409, '工作区已达到 100 段对话上限。');
+      if ((thread?.messages.length || 0) >= 200) throw fail(409, '请新建对话继续。');
+      answering = true;
+      try {
+        const value = text.trim();
+        const result = await chatAnswer({
+          text: value,
+          history: thread?.messages || [],
+          env,
+          skillId,
+          state,
+        });
+        const key = thread?.id || randomUUID();
+        await update((s) => {
+          s.chats ||= [];
+          let target = s.chats.find((c) => c.id === key);
+          if (!target) {
+            target = { id: key, title: value.slice(0, 28), messages: [] };
+            if (location !== undefined) placeItem(s, 'chat', key, location);
+            s.chats.unshift(target);
+          }
+          target.messages.push({ role: 'user', text: value }, result);
+          target.updatedAt = now();
+        });
+        return copy(state.chats.find((c) => c.id === key));
+      } finally {
+        answering = false;
+      }
+    },
+    snapshot,
+    create,
+    tick,
+    receive,
+    reschedule,
+    write,
+    async pause() {
+      await update((s) => {
+        current(s);
+        pause(s, now());
+      });
+      return snapshot();
+    },
+    setChannel(adapter) {
+      channel = adapter;
+    },
+    readOffset: () => state.telegramOffset,
+    saveOffset: (value) =>
+      update((s) => {
+        s.telegramOffset = value;
+      }),
+    start() {
+      if (timer || stopped) return;
+      const run = () => tick().catch(() => console.error('督学服务本轮执行失败，请检查工作区。'));
+      timer = setInterval(run, 1000);
+      timer.unref();
+      run();
+    },
+    async stop() {
+      stopped = true;
+      clearInterval(timer);
+      await queue;
+    },
+  };
+}

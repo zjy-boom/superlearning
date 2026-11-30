@@ -1,0 +1,33 @@
+services:
+  study:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: '4173'
+      REVIEW_ORIGIN: https://${STUDY_DOMAIN:?set STUDY_DOMAIN}
+      REVIEW_CODES: ${REVIEW_CODES:?set REVIEW_CODES}
+      REVIEW_DATA_DIR: /data
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+    volumes:
+      - study-data:/data
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - study
+    environment:
+      STUDY_DOMAIN: ${STUDY_DOMAIN:?set STUDY_DOMAIN}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  study-data:
+  certificates:

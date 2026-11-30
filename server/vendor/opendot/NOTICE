@@ -1,0 +1,5 @@
+OpenDot (OpenDot-main-0689098.zip), Miniclaw contributors, MIT.
+The JavaScript modules here are built from the supplied repository's src/mcp-contract.ts
+and src/personal-agent modules using its TypeScript build. LICENSE accompanies the modules.
+Kanshan's scheduler and phone delivery are integrated in server/study-host.js.
+server/opendot-decision.js runs one OpenDot Pi Durable root per scheduled decision.

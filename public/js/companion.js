@@ -1,0 +1,413 @@
+import { showPhoneSettings } from './phone.js';
+const byId = (id) => document.getElementById(id);
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const fullTime = new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+  hour12: false,
+});
+const labelTime = new Intl.DateTimeFormat('zh-CN', {
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const statuses = {
+  scheduled: '约定已排好',
+  invited: '有一条新的学习邀请',
+  engaged: '按你的进度继续',
+  paused: '提醒已暂停',
+  closed: '本次约定已结束',
+  quiet: '同桌已收住提醒',
+};
+
+function textNode(tag, content) {
+  const node = document.createElement(tag);
+  node.textContent = content;
+  return node;
+}
+
+function formatTime(value, formatter = labelTime) {
+  const date = new Date(value);
+  return value != null && Number.isFinite(date.getTime()) ? formatter.format(date) : '';
+}
+
+function localInputValue(timestamp) {
+  const date = new Date(timestamp);
+  const adjusted = new Date(timestamp - date.getTimezoneOffset() * 60_000);
+  return adjusted.toISOString().slice(0, 19);
+}
+
+function futureInput(id) {
+  const field = byId(id);
+  const value = new Date(field.value);
+  if (!Number.isFinite(value.getTime()) || value.getTime() <= Date.now()) {
+    field.setCustomValidity('请选择将来的时间。');
+    field.reportValidity();
+    return null;
+  }
+  return value.toISOString();
+}
+
+const createForm = byId('create');
+const editForm = byId('reschedule');
+const replyForm = byId('reply');
+const draft = byId('draft-name');
+let messageSignature = null;
+let eventSignature = null;
+let refreshing = false;
+let changing = false;
+let generation = 0;
+let noticeType = '';
+const writing = byId('writing-text');
+let editingId = null;
+let baseRevision = 0;
+let baseWriting = '';
+let latestAgreement = null;
+
+byId('study-to-course').onclick = () => {
+  if (!latestAgreement) return;
+  window.dispatchEvent(
+    new CustomEvent('kanshan:study-lesson', {
+      detail: { topic: latestAgreement.goal, source: latestAgreement.material || '' },
+    }),
+  );
+};
+function updateWritingState() {
+  const a = latestAgreement;
+  if (!a) return;
+  const conflict = editingId !== a.id || baseRevision !== (a.writingRevision || 0);
+  byId('writing-conflict').hidden = !conflict;
+  byId('writing-merge').hidden = editingId !== a.id;
+  if (conflict) byId('writing-latest').textContent = a.writing || '最新版本目前为空。';
+  const closed = a.status === 'closed';
+  const dirty = writing.value !== baseWriting;
+  byId('writing-save').disabled = closed || conflict || !dirty || !writing.value.trim();
+  byId('writing-status').textContent = closed
+    ? '约定已结束'
+    : dirty
+      ? '尚未保存'
+      : a.writing
+        ? '已保存'
+        : '';
+}
+
+function syncWriting(agreement) {
+  latestAgreement = agreement;
+  byId('writing').hidden = !agreement;
+  if (!agreement) return;
+  const saved = agreement.writing || '';
+  // Polling never replaces a local edit. A matching acknowledgement may safely advance its version.
+  if (
+    writing.value === baseWriting ||
+    (editingId === agreement.id && writing.value.trim() === saved)
+  ) {
+    baseWriting = saved;
+    writing.value = saved;
+    editingId = agreement.id;
+    baseRevision = agreement.writingRevision || 0;
+  }
+  updateWritingState();
+}
+
+byId('writing-load').addEventListener('click', () => {
+  writing.value = baseWriting;
+  syncWriting(latestAgreement);
+  writing.focus();
+});
+byId('writing-merge').addEventListener('click', () => {
+  baseWriting = latestAgreement.writing || '';
+  baseRevision = latestAgreement.writingRevision || 0;
+  updateWritingState();
+  writing.focus();
+});
+writing.addEventListener('input', updateWritingState);
+
+function notice(message = '', type = '') {
+  noticeType = type;
+  byId('notice').textContent = message;
+  byId('notice').hidden = !message;
+}
+
+function renderMessages(messages) {
+  const list = byId('messages');
+  const recent = messages.slice(-35);
+  const signature = JSON.stringify(recent);
+  if (signature === messageSignature) return;
+  const stayAtEnd =
+    messageSignature === null || list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+  messageSignature = signature;
+  list.replaceChildren();
+  if (!recent.length) {
+    const empty = textNode('p', '约定到点后，邀请会出现在这里。');
+    empty.className = 'empty';
+    list.append(empty);
+    return;
+  }
+  for (const item of recent) {
+    const box = document.createElement('div');
+    const student = item.role === 'student';
+    box.className = student ? 'bubble student' : 'bubble';
+    box.append(
+      textNode('small', [student ? '你' : '看山', formatTime(item.at)].filter(Boolean).join(' · ')),
+    );
+    box.append(textNode('p', item.text));
+    list.append(box);
+  }
+  if (stayAtEnd) list.scrollTop = list.scrollHeight;
+}
+
+function renderEvents(events) {
+  const list = byId('events');
+  const recent = events.slice(-12).reverse();
+  const signature = JSON.stringify(recent);
+  if (signature === eventSignature) return;
+  eventSignature = signature;
+  list.replaceChildren();
+  if (!recent.length) {
+    list.append(textNode('li', '备稿、联系和暂停等动作会记在这里。'));
+    return;
+  }
+  for (const item of recent) {
+    const row = document.createElement('li');
+    row.append(textNode('time', formatTime(item.at)), textNode('span', item.label));
+    list.append(row);
+  }
+}
+
+function render(state) {
+  const agreement = state.agreement;
+  const active = Boolean(agreement && agreement.status !== 'closed');
+  const telegram = state.channel?.type === 'telegram';
+  const webpush = state.channel?.type === 'webpush';
+  if (state.reviewMode) showPhoneSettings();
+  const channelName = webpush
+    ? '已绑定设备的系统通知'
+    : telegram
+      ? 'Telegram 私聊和本页'
+      : '仅在本页';
+  document.body.dataset.stage = active ? 'active' : 'setup';
+  for (const id of ['inbox-panel', 'draft-panel', 'journal-panel']) {
+    const panel = byId(id);
+    if (panel) panel.hidden = !agreement;
+  }
+  byId('loading').hidden = true;
+  byId('status').textContent = agreement
+    ? statuses[agreement.status] || '已有学习约定'
+    : '尚未约定';
+  byId('context').textContent = active ? agreement.goal : '下次想学什么？我帮你记着。';
+  byId('channel').textContent = webpush
+    ? '设备通知已绑定'
+    : telegram
+      ? 'Telegram 私聊已配置'
+      : '手机提醒未连接';
+  byId('channel-help').textContent = webpush
+    ? '关页后也可以收到系统通知。点开邀请即可回复。'
+    : telegram
+      ? '后台在线时会向绑定的私聊发送邀请，你可以直接回复。'
+      : '这次提醒只会留在网页里。';
+  byId('home-goal').textContent = active ? agreement.goal : '和同桌约个时间';
+  byId('home-wake').textContent = active
+    ? agreement.status === 'scheduled'
+      ? formatTime(agreement.wakeAt) + ' · 学习约定'
+      : statuses[agreement.status]
+    : '设置一次主动提醒';
+  createForm.hidden = active;
+  byId('current').hidden = !active;
+  byId('agreement-title').textContent = active ? '这次的学习约定' : '约个学习时间';
+  byId('reply-text').disabled = !active;
+  replyForm.querySelector('button').disabled = !active;
+  if (active) {
+    byId('current-goal').textContent = agreement.goal;
+    byId('current-time').textContent = formatTime(agreement.wakeAt, fullTime) + '（本地时间）';
+    byId('current-channel').textContent = channelName;
+    const tone = agreement.tone === 'firm' ? '拖延时直接一点' : '温和提醒';
+    const follow = agreement.maxFollowUps
+      ? '未回可在 ' + agreement.followUpMinutes + ' 分钟后再问一次'
+      : '只联系一次';
+    byId('current-follow').textContent = tone + ' · ' + follow;
+    byId('pause').hidden = agreement.status === 'paused';
+  } else {
+    editForm.hidden = true;
+    byId('edit-time').setAttribute('aria-expanded', 'false');
+  }
+  draft.hidden = !state.draft;
+  draft.textContent = state.draft?.title || '';
+  byId('draft-body').textContent = state.draft?.body || '约定生效后，准备好的材料会留在这里。';
+  byId('draft-time').textContent = formatTime(state.draft?.createdAt);
+  syncWriting(agreement);
+  renderMessages(state.messages || []);
+  renderEvents(state.events || []);
+}
+
+async function request(route, body) {
+  const options =
+    body === undefined
+      ? { cache: 'no-store' }
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        };
+  const response = await fetch('/api/companion/' + route, options);
+  const state = await response.json();
+  if (!response.ok)
+    throw Object.assign(new Error(state.error || '请求未完成，请稍后再试。'), {
+      status: response.status,
+    });
+  return state;
+}
+
+async function refresh() {
+  if (refreshing || changing) return;
+  const currentGeneration = generation;
+  refreshing = true;
+  try {
+    const state = await request('state');
+    if (generation !== currentGeneration) return;
+    render(state);
+    if (noticeType === 'connection') notice();
+  } catch {
+    if (generation === currentGeneration) notice('暂时连不上工作台，正在重新连接。', 'connection');
+  } finally {
+    refreshing = false;
+  }
+}
+
+async function submit(route, body, button) {
+  if (changing) return false;
+  generation++;
+  changing = true;
+  button.disabled = true;
+  try {
+    const state = await request(route, body);
+    button.disabled = false;
+    render(state);
+    notice();
+    return true;
+  } catch (error) {
+    button.disabled = false;
+    notice(error.message || '未能保存，请重试。', 'action');
+    if (error.status === 409) setTimeout(refresh, 0);
+    return false;
+  } finally {
+    changing = false;
+  }
+}
+
+function toggleFollow() {
+  const enabled = byId('follow').checked;
+  byId('gap-field').hidden = !enabled;
+  byId('gap').disabled = !enabled;
+}
+
+byId('wake').value = localInputValue(Date.now() + 30 * 60_000);
+const todayLabel = byId('today-label');
+if (todayLabel) {
+  todayLabel.textContent = new Intl.DateTimeFormat('zh-CN', {
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  }).format(new Date());
+}
+for (const id of ['wake', 'new-wake', 'goal', 'reply-text'])
+  byId(id).addEventListener('input', (event) => event.target.setCustomValidity(''));
+byId('follow').addEventListener('change', toggleFollow);
+toggleFollow();
+
+byId('quick').addEventListener('click', () => {
+  if (!byId('goal').value.trim()) byId('goal').value = '用一句话写下我想讲清的观点';
+  byId('wake').value = localInputValue(Date.now() + 60_000);
+  byId('wake').setCustomValidity('');
+  byId('goal').setCustomValidity('');
+  createForm.requestSubmit();
+});
+
+createForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const goal = byId('goal').value.trim();
+  if (!goal) {
+    byId('goal').setCustomValidity('请写下想推进的事。');
+    byId('goal').reportValidity();
+    return;
+  }
+  const wakeAt = futureInput('wake');
+  if (!wakeAt) return;
+  await submit(
+    'agreements',
+    {
+      goal,
+      material: byId('material').value.trim(),
+      timeZone: zone,
+      wakeAt,
+      tone: byId('tone').value,
+      maxFollowUps: byId('follow').checked ? 1 : 0,
+      followUpMinutes: byId('follow').checked ? Number(byId('gap').value) : 10,
+    },
+    createForm.querySelector('[type="submit"]'),
+  );
+});
+
+byId('edit-time').addEventListener('click', () => {
+  editForm.hidden = !editForm.hidden;
+  byId('edit-time').setAttribute('aria-expanded', String(!editForm.hidden));
+  if (!editForm.hidden) {
+    byId('new-wake').value = localInputValue(Date.now() + 30 * 60_000);
+    byId('new-wake').setCustomValidity('');
+    byId('new-wake').focus();
+  }
+});
+
+editForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const wakeAt = futureInput('new-wake');
+  if (!wakeAt) return;
+  if (await submit('reschedule', { wakeAt }, editForm.querySelector('button'))) {
+    editForm.hidden = true;
+    byId('edit-time').setAttribute('aria-expanded', 'false');
+    byId('edit-time').focus();
+  }
+});
+
+byId('pause').addEventListener('click', (event) => submit('pause', {}, event.currentTarget));
+byId('writing').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const save = byId('writing-save');
+  if (changing || save.disabled) return;
+  writing.readOnly = true;
+  try {
+    await submit(
+      'writing',
+      { text: writing.value, agreementId: editingId, writingRevision: baseRevision },
+      save,
+    );
+  } finally {
+    writing.readOnly = false;
+    updateWritingState();
+  }
+});
+replyForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const field = byId('reply-text');
+  const text = field.value.trim();
+  if (!text) {
+    field.setCustomValidity('请写一句话。');
+    field.reportValidity();
+    return;
+  }
+  if (await submit('reply', { text }, replyForm.querySelector('button'))) {
+    if (field.value.trim() === text) field.value = '';
+    byId('messages').scrollTop = byId('messages').scrollHeight;
+  }
+});
+
+replyForm.querySelector('button').disabled = true;
+byId('reply-text').disabled = true;
+refresh();
+setInterval(() => {
+  if (!document.hidden) refresh();
+}, 2500);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refresh();
+});
