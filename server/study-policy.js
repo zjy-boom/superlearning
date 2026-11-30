@@ -78,6 +78,14 @@ export function makeInvitation(
   const opening = followUp
     ? '按咱们的约定，我再来问这一回。'
     : `到咱们约好学「${agreement.goal}」的时间了。`;
+  if (agreement.exercisePrompt) {
+    return (
+      opening +
+      '回到这道题试一步：' +
+      agreement.exercisePrompt.slice(0, 200) +
+      ' 如果已经在别处学过，可以告诉我。'
+    );
+  }
   const action = lastStop
     ? `上次你说要从「${lastStop}」接。想继续的话，可以顺着手上的内容往下写一句。`
     : firstStep(agreement.goal);

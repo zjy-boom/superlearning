@@ -74,6 +74,7 @@ export function listProjects(state) {
   const items = [
     ...(state.chats || []).map((row) => summary('chat', row)),
     ...(state.lessons || []).map((row) => summary('lesson', row)),
+    ...(state.notebooks || []).map((row) => summary('notebook', row)),
   ];
   items.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return {
@@ -162,8 +163,10 @@ export function editProjects(state, data) {
       return;
     }
     case 'moveItem': {
-      if (!['chat', 'lesson'].includes(data.kind)) throw fail(400, '请选择对话或课堂。');
-      find((data.kind === 'chat' ? state.chats : state.lessons) || [], data.id, '内容');
+      if (!['chat', 'lesson', 'notebook'].includes(data.kind))
+        throw fail(400, '请选择工作区内容。');
+      const resources = { chat: state.chats, lesson: state.lessons, notebook: state.notebooks };
+      find(resources[data.kind] || [], data.id, '内容');
       placeItem(state, data.kind, data.id, data);
       return;
     }

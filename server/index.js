@@ -128,6 +128,10 @@ export function createServer(env = process.env, personalHost = null, review = nu
         if (!companion) throw fail(503, '督学工作区尚未启动。');
         if (pathname === '/api/companion/projects' && req.method === 'GET')
           return send(res, 200, companion.projects());
+        if (pathname === '/api/companion/notebooks' && req.method === 'GET') {
+          const id = new URL(req.url, 'http://localhost').searchParams.get('id');
+          return send(res, 200, id === null ? companion.notebooks() : companion.notebook(id));
+        }
         if (pathname === '/api/companion/skills' && req.method === 'GET')
           return send(res, 200, companion.skills());
         if (pathname === '/api/companion/lessons' && req.method === 'GET') {
@@ -145,8 +149,19 @@ export function createServer(env = process.env, personalHost = null, review = nu
         if (pathname === '/api/companion/state' && req.method === 'GET')
           return send(res, 200, { ...companion.snapshot(), reviewMode: !!review });
         if (req.method !== 'POST') throw fail(405, '请求方法无效。');
-        const data = await readJson(req, 96 * 1024);
+        const data = await readJson(
+          req,
+          pathname === '/api/companion/notebooks' ? 384 * 1024 : 96 * 1024,
+        );
         switch (pathname) {
+          case '/api/companion/notebooks/coach':
+            return send(res, 200, await companion.coachNotebook(data));
+          case '/api/companion/notebooks':
+            return send(
+              res,
+              data.action === 'create' ? 201 : 200,
+              await companion.changeNotebook(data),
+            );
           case '/api/companion/projects':
             return send(res, 200, await companion.changeProjects(data));
           case '/api/companion/skills':

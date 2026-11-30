@@ -99,15 +99,23 @@ export async function openReview({
     }
     const channel = {
       type: 'webpush',
-      async send(text) {
+      async send(text, exercise) {
         const target = subscription;
         if (!target) return { accepted: false };
         try {
-          await sendPush(target, JSON.stringify({ title: '看山同桌', body: text.slice(0, 400) }), {
-            TTL: 300,
-            timeout: 10000,
-            vapidDetails: { ...keys, subject: env.REVIEW_CONTACT || origin.origin },
-          });
+          await sendPush(
+            target,
+            JSON.stringify({
+              title: '看山同桌',
+              body: text.slice(0, 400),
+              ...(exercise ? { exercise } : {}),
+            }),
+            {
+              TTL: 300,
+              timeout: 10000,
+              vapidDetails: { ...keys, subject: env.REVIEW_CONTACT || origin.origin },
+            },
+          );
           return { accepted: true };
         } catch (err) {
           if (err.statusCode === 404 || err.statusCode === 410) await save(null, target.endpoint);

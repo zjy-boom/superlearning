@@ -1,4 +1,5 @@
 import { showPhoneSettings } from './phone.js';
+import { switchView } from './workspace.js';
 const byId = (id) => document.getElementById(id);
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const fullTime = new Intl.DateTimeFormat('zh-CN', {
@@ -65,9 +66,70 @@ let editingId = null;
 let baseRevision = 0;
 let baseWriting = '';
 let latestAgreement = null;
+let exerciseDraft = null;
+let exerciseIntent = 0;
+const exerciseHint = textNode('p', '');
+exerciseHint.className = 'muted';
+exerciseHint.hidden = true;
+byId('goal').after(exerciseHint);
+
+function detachExercise() {
+  if (exerciseDraft && byId('material').value === exerciseDraft.material)
+    byId('material').value = '';
+  exerciseDraft = null;
+  exerciseHint.hidden = true;
+}
+byId('goal').addEventListener('input', () => {
+  if (exerciseDraft && byId('goal').value.trim() !== exerciseDraft.goal) detachExercise();
+});
+
+document.addEventListener('kanshan:remind-section', async ({ detail }) => {
+  if (!detail?.notebookId || !detail.sectionId) return;
+  const intent = ++exerciseIntent;
+  switchView('study');
+  try {
+    const state = await request('state');
+    if (intent !== exerciseIntent || document.body.dataset.view !== 'study') return;
+    render(state);
+    if (state.agreement && state.agreement.status !== 'closed') {
+      notice(
+        '已有学习约定「' +
+          state.agreement.goal +
+          '」。一次只跟进一个目标；完成该约定后，可以回到本节另约时间。',
+        'action',
+      );
+      return;
+    }
+    const goal = ('练习「' + detail.title + '」').slice(0, 200);
+    const material = String(detail.body || '').slice(0, 20000);
+    exerciseDraft = { notebookId: detail.notebookId, sectionId: detail.sectionId, goal, material };
+    byId('goal').value = goal;
+    byId('material').value = material;
+    byId('wake').value = localInputValue(Date.now() + 30 * 60_000);
+    exerciseHint.replaceChildren(document.createTextNode('手机通知将打开本节小测。 '));
+    const clear = textNode('button', '解除关联');
+    clear.type = 'button';
+    clear.className = 'plain';
+    clear.onclick = detachExercise;
+    exerciseHint.append(clear);
+    exerciseHint.hidden = false;
+    notice();
+    byId('wake').focus();
+  } catch (error) {
+    if (intent === exerciseIntent && document.body.dataset.view === 'study')
+      notice(error.message, 'action');
+  }
+});
 
 byId('study-to-course').onclick = () => {
   if (!latestAgreement) return;
+  if (latestAgreement.exercise) {
+    const { notebookId, sectionId } = latestAgreement.exercise;
+    document.dispatchEvent(
+      new CustomEvent('kanshan:hub-action', { detail: { action: 'quiz', notebookId, sectionId } }),
+    );
+    return;
+  }
   window.dispatchEvent(
     new CustomEvent('kanshan:study-lesson', {
       detail: { topic: latestAgreement.goal, source: latestAgreement.material || '' },
@@ -219,6 +281,9 @@ function render(state) {
   byId('reply-text').disabled = !active;
   replyForm.querySelector('button').disabled = !active;
   if (active) {
+    byId('study-to-course').textContent = agreement.exercise
+      ? '回到本节练习 →'
+      : '把这个目标带进课堂 →';
     byId('current-goal').textContent = agreement.goal;
     byId('current-time').textContent = formatTime(agreement.wakeAt, fullTime) + '（本地时间）';
     byId('current-channel').textContent = channelName;
@@ -251,6 +316,7 @@ async function request(route, body) {
           body: JSON.stringify(body),
         };
   const response = await fetch('/api/companion/' + route, options);
+  if (response.status === 401) location.replace('/review.html' + location.hash);
   const state = await response.json();
   if (!response.ok)
     throw Object.assign(new Error(state.error || '请求未完成，请稍后再试。'), {
@@ -334,10 +400,13 @@ createForm.addEventListener('submit', async (event) => {
   }
   const wakeAt = futureInput('wake');
   if (!wakeAt) return;
-  await submit(
+  const submitted = await submit(
     'agreements',
     {
       goal,
+      ...(exerciseDraft?.goal === goal
+        ? { exercise: { notebookId: exerciseDraft.notebookId, sectionId: exerciseDraft.sectionId } }
+        : {}),
       material: byId('material').value.trim(),
       timeZone: zone,
       wakeAt,
@@ -347,6 +416,10 @@ createForm.addEventListener('submit', async (event) => {
     },
     createForm.querySelector('[type="submit"]'),
   );
+  if (submitted && exerciseDraft) {
+    detachExercise();
+    byId('goal').value = '';
+  }
 });
 
 byId('edit-time').addEventListener('click', () => {

@@ -8,6 +8,7 @@ const dispatch = (event, detail) =>
 const data = { projects: [], folders: [], items: [] };
 const expanded = new Set();
 const unfiledKey = 'unfiled';
+const resourceNames = { chat: '对话', lesson: '课堂', notebook: '笔记本' };
 let scope = 'all';
 let projectId = null;
 let folderId = null;
@@ -221,7 +222,7 @@ function openItem(item) {
 }
 function activeResource() {
   const params = new URLSearchParams(location.hash.slice(1));
-  for (const kind of ['chat', 'lesson']) {
+  for (const kind of Object.keys(resourceNames)) {
     const id = params.get(kind);
     if (id) return data.items.find((item) => item.kind === kind && item.id === id);
   }
@@ -382,14 +383,14 @@ function editorBox() {
       ...(action === 'renameFolder' ? { folderId: record.id } : {}),
     });
   } else if (action === 'collect') {
-    input = addInput('选择课堂或对话', el('select'));
+    input = addInput('选择要收录的内容', el('select'));
     input.required = true;
     for (const item of data.items) {
       if (item.projectId === projectId && item.folderId === folderId) continue;
       const opt = el(
         'option',
         '',
-        (item.kind === 'lesson' ? '课堂' : '对话') +
+        resourceNames[item.kind] +
           ' · ' +
           item.title +
           '（' +
@@ -482,14 +483,13 @@ function itemRow(record, kind) {
     title,
   );
   launch.append(icon(kind), el('span', 'proj-cut', title));
-  if (kind === 'chat' || kind === 'lesson') makeResourceDraggable(launch, kind, record.id);
+  if (resourceNames[kind]) makeResourceDraggable(launch, kind, record.id);
   else
     dropInto(row, kind === 'project' ? record.id : projectId, kind === 'folder' ? record.id : null);
   row.append(launch);
-  const label =
-    kind === 'folder' ? '文件夹' : kind === 'lesson' ? '课堂' : kind === 'chat' ? '对话' : '项目';
+  const label = resourceNames[kind] || (kind === 'folder' ? '文件夹' : '项目');
   row.append(el('small', 'proj-kind', label));
-  if (kind === 'lesson' || kind === 'chat')
+  if (resourceNames[kind])
     row.append(
       button('移动', () => edit('moveItem', record), 'proj-row-action', '移动「' + title + '」'),
     );
@@ -524,6 +524,7 @@ function drawPage() {
     toolbar.append(
       button('新对话', () => newResource('chat')),
       button('新课堂', () => newResource('lesson')),
+      button('新笔记本', () => newResource('notebook')),
       button('收录内容', () => edit('collect')),
     );
     const options = el('details', 'proj-more'),

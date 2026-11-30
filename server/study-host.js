@@ -7,6 +7,8 @@ import { interpretMessage } from './study-dialogue.js';
 import { modelConfigured } from './coach.js';
 import { chatAnswer, editSkills, listSkills } from './skills.js';
 import { createLessonService } from './lesson.js';
+import { editNotebook, getNotebook, listNotebooks } from './notebooks.js';
+import { createNotebookCoach } from './notebook-coach.js';
 import { listProjects, editProjects, placeItem } from './projects.js';
 import { changeTime, emptyTime } from './study-time.js';
 
@@ -91,6 +93,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         id: randomUUID(),
         version: s.agreement.version,
         goalId: s.agreement.id,
+        ...(s.agreement.exercise ? { exercise: s.agreement.exercise } : {}),
         text,
         status: 'queued',
         expiresAt: at + 15 * 60_000,
@@ -119,6 +122,13 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         agreement = createAgreement(input, at);
       } catch (error) {
         throw fail(400, error.message);
+      }
+      if (input.exercise != null) {
+        const book = s.notebooks?.find((n) => n.id === input.exercise.notebookId);
+        const section = book?.sections.find((s) => s.id === input.exercise.sectionId);
+        if (!section) throw fail(404, '这道练习不在当前工作区。');
+        agreement.exercise = { notebookId: book.id, sectionId: section.id };
+        agreement.exercisePrompt = section.quiz.prompt;
       }
       if (s.agreement)
         s.history.push({
@@ -296,7 +306,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         if (!out) break;
         let accepted = false;
         try {
-          accepted = (await channel.send(out.text)).accepted === true;
+          accepted = (await channel.send(out.text, out.exercise)).accepted === true;
         } catch {
           /* status unknown */
         }
@@ -429,6 +439,34 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       return copy(state.studyTime);
     },
     lessons: createLessonService({ read: () => state, update, env, now }),
+    notebooks: () => ({ notebooks: listNotebooks(state) }),
+    notebook: (id) => ({ ...getNotebook(state, id), coachAvailable: modelConfigured(env) }),
+    coachNotebook: createNotebookCoach({
+      read: () => state,
+      update: (change) => stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
+      env,
+    }),
+    async changeNotebook(data) {
+      let id;
+      await update((next) => {
+        const result = editNotebook(next, data, now());
+        id = result.id;
+        const a = next.agreement;
+        if (
+          result.changed &&
+          data.action === 'answer' &&
+          a?.exercise?.notebookId === id &&
+          a.exercise.sectionId === data.sectionId &&
+          ['scheduled', 'invited', 'quiet'].includes(a.status)
+        ) {
+          revise(next);
+          a.status = 'engaged';
+          event(next, now(), '学生已写下本节练习的回答，本轮提醒已收住');
+        }
+        return result.changed;
+      });
+      return { ...getNotebook(state, id), coachAvailable: modelConfigured(env) };
+    },
     projects: () => listProjects(state),
     async changeProjects(data) {
       await update((state) => editProjects(state, data));

@@ -14,6 +14,11 @@
     <link rel="stylesheet" href="/css/skill-library.css" />
     <link rel="stylesheet" href="/css/surfaces.css" />
     <link rel="stylesheet" href="/css/projects.css" />
+    <link rel="stylesheet" href="/css/notebook-hub.css" />
+    <link rel="stylesheet" href="/css/notebook-reader.css" />
+    <script type="module" src="/js/notebook-hub.js"></script>
+    <link rel="stylesheet" href="/css/learning-hub.css" />
+    <script type="module" src="/js/hub-home.js"></script>
     <script type="module" src="/js/projects.js"></script>
     <script type="module" src="/js/agent.js"></script>
     <script type="module" src="/js/heatmap.js"></script>
@@ -49,46 +54,95 @@
         ><button id="file-resource" class="file-resource" hidden>收录到项目</button
         ><span id="model-status">正在连接</span>
       </header>
-      <section id="desk-view" class="desk-scroll">
-        <div class="desk-inner">
-          <div class="desk-title">
-            <div>
-              <p class="desk-date" id="desk-date"></p>
-              <h1>学习工作台</h1>
-            </div>
-            <button class="pine-button" id="new-lesson">＋ 新建课堂</button>
-          </div>
-          <article class="course-cover">
-            <div class="cover-copy">
-              <small>示范课堂 · 学习方法</small>
-              <h2>记住一件事，<br />为什么要隔天再学？</h2>
-              <p>用一张单词卡，读懂间隔复习。</p>
-              <button id="demo-lesson">进入课堂 <span aria-hidden="true">→</span></button>
-            </div>
-            <div class="card-stack" aria-hidden="true">
-              <div></div>
-              <div></div>
-              <div><small>复习卡</small><b>间隔复习</b><span>今天　·　明天　·　几天后</span></div>
-            </div>
-          </article>
-          <div class="desk-actions">
-            <button class="study-open">
-              <i aria-hidden="true">◷</i
-              ><span
+      <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title">
+        <div class="hub-scroll">
+          <div class="hub-inner">
+            <header class="hub-heading">
+              <span class="hub-cap" aria-hidden="true"><i></i></span>
+              <h1 id="hub-title">进阶学习体验</h1>
+            </header>
+            <nav class="hub-activities" aria-label="学习活动">
+              <button type="button" class="hub-activity" data-hub-action="create">
+                <span class="hub-art hub-art-book" aria-hidden="true">
+                  <i class="hub-orbit"></i>
+                  <span class="hub-book"><i></i><i></i></span>
+                  <i class="hub-spark"></i>
+                </span>
+                <span>根据大纲建笔记本</span>
+              </button>
+              <button type="button" class="hub-activity" data-hub-action="explore">
+                <span class="hub-art hub-art-network" aria-hidden="true">
+                  <i class="hub-net-path"></i><i class="hub-net-dot"></i>
+                </span>
+                <span>沉浸式探索</span>
+              </button>
+              <button type="button" class="hub-activity" data-hub-action="quiz">
+                <span class="hub-art hub-art-quiz" aria-hidden="true">
+                  <span class="hub-checks"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                </span>
+                <span>小测验</span>
+              </button>
+              <button type="button" class="hub-activity" data-hub-action="cards">
+                <span class="hub-art hub-art-deck" aria-hidden="true">
+                  <span class="hub-deck"><i></i><i></i><i></i></span>
+                </span>
+                <span>创建抽认卡</span>
+              </button>
+            </nav>
+            <section class="hub-shelf" aria-labelledby="hub-shelf-title">
+              <div class="hub-section-head">
+                <h2 id="hub-shelf-title">我的学习笔记本</h2>
+                <button type="button" class="hub-add" data-hub-action="create">
+                  ＋ 新建笔记本
+                </button>
+              </div>
+              <div id="hub-books" aria-live="polite"><p class="hub-wait">正在读取笔记本…</p></div>
+            </section>
+            <section class="hub-classroom" aria-labelledby="hub-classroom-title">
+              <div class="hub-section-head">
+                <h2 id="hub-classroom-title">我的课堂</h2>
+                <div class="hub-class-links">
+                  <button type="button" id="demo-lesson">读示范课</button>
+                  <button type="button" id="new-lesson">＋ 新建课堂</button>
+                </div>
+              </div>
+              <div id="my-lessons" aria-live="polite">正在读取课堂…</div>
+              <p class="workspace-status" id="desk-note" role="status"></p>
+            </section>
+            <button type="button" class="hub-agreement study-open">
+              <span
                 ><strong id="home-goal">和同桌约个时间</strong
                 ><small id="home-wake">设置一次主动提醒</small></span
-              ><b aria-hidden="true">↗</b></button
-            ><button id="desk-chat">
-              <i aria-hidden="true">✎</i
-              ><span><strong>问看山一个问题</strong><small>写作、整理与自由对话</small></span
-              ><b aria-hidden="true">↗</b>
+              >
+              <span aria-hidden="true">↗</span>
             </button>
+            <span id="desk-date" hidden></span>
           </div>
-          <section class="course-list">
-            <h2>我的课堂</h2>
-            <div id="my-lessons" aria-live="polite">正在读取课堂…</div>
-          </section>
-          <p class="workspace-status" id="desk-note" role="status"></p>
+        </div>
+        <div class="hub-compose-area">
+          <form id="hub-chat-form" class="hub-compose">
+            <button
+              type="button"
+              id="desk-chat"
+              class="hub-chat-new"
+              title="打开新对话"
+              aria-label="打开新对话"
+            >
+              ＋
+            </button>
+            <input
+              id="hub-chat-input"
+              type="text"
+              maxlength="4000"
+              required
+              autocomplete="off"
+              aria-label="问看山"
+              placeholder="问看山，或输入今天想学的内容…"
+            />
+            <button type="submit" class="hub-send" aria-label="发送给看山" title="发送给看山">
+              ↑
+            </button>
+          </form>
         </div>
       </section>
       <section id="reader-view" class="desk-scroll" hidden>
@@ -170,6 +224,8 @@
         <p id="ask-error" role="status"></p>
       </div>
       <section id="skills-view" class="desk-scroll" hidden></section>
+      <section id="notebook-view" class="desk-scroll" aria-label="学习笔记本" hidden></section>
+      <section id="hub-view" class="desk-scroll" aria-label="进阶学习活动" hidden></section>
       <section id="projects-view" class="desk-scroll" hidden></section>
       <section
         id="setup-view"
