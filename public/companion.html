@@ -20,6 +20,8 @@
     <link rel="stylesheet" href="/css/learning-hub.css" />
     <link rel="stylesheet" href="/css/heatmap-preview.css" />
     <link rel="stylesheet" href="/css/course-documents.css" />
+    <link rel="stylesheet" href="/css/memory.css" />
+    <script type="module" src="/js/memory.js"></script>
     <link rel="stylesheet" href="/css/study-overview.css" />
     <link rel="stylesheet" href="/css/sidebar-toggle.css" />
     <script type="module" src="/js/sidebar-toggle.js"></script>
@@ -45,6 +47,9 @@
         </button>
         <button class="nav-action" id="open-time">
           <span aria-hidden="true">▥</span>学习热力图
+        </button>
+        <button class="nav-action" id="open-memory">
+          <span aria-hidden="true">▧</span>学习记忆
         </button>
       </nav>
       <section id="project-sidebar" aria-label="项目"></section>
@@ -281,6 +286,41 @@
       </div>
       <section id="skills-view" class="desk-scroll" hidden></section>
       <section id="documents-view" class="desk-scroll" aria-label="课件" hidden></section>
+      <section id="memory-view" class="desk-scroll" aria-labelledby="memory-heading" hidden>
+        <div class="course-page memory-page">
+          <div class="course-heading">
+            <h1 id="memory-heading">学习记忆</h1>
+            <button class="course-primary" type="button" id="add-memory">添加记忆</button>
+          </div>
+          <p class="course-muted">同桌可以在对话和提醒时参考这里的学习偏好和进度。</p>
+          <p id="memory-status" class="course-status" role="status"></p>
+          <form class="memory-editor" id="memory-editor" hidden>
+            <h2 id="memory-editor-heading">添加记忆</h2>
+            <div class="memory-fields">
+              <div class="memory-field">
+                <label for="memory-kind">类型</label>
+                <select id="memory-kind">
+                  <option value="preference">学习偏好</option>
+                  <option value="progress">学习进度</option>
+                </select>
+              </div>
+              <div class="memory-field">
+                <label for="memory-topic" id="memory-topic-label">主题（选填）</label>
+                <input id="memory-topic" maxlength="80" />
+              </div>
+            </div>
+            <div class="memory-field">
+              <label for="memory-text">内容</label>
+              <textarea id="memory-text" maxlength="500" rows="3" required></textarea>
+            </div>
+            <div class="memory-actions">
+              <button class="course-primary" type="submit">保存记忆</button>
+              <button class="course-button" type="button" id="cancel-memory">取消</button>
+            </div>
+          </form>
+          <ul class="memory-list" id="memory-list" aria-label="已保存的学习记忆"></ul>
+        </div>
+      </section>
       <template id="study-glance-template">
         <div class="glance-label"><i aria-hidden="true"></i><span>学习约定</span></div>
         <h2 data-glance-goal>正在读取约定…</h2>

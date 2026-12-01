@@ -70,6 +70,32 @@ test('judge sign-in protects the study API behind HTTPS and isolates the two acc
   };
   const first = await login(codes[0]);
   const second = await login(codes[1]);
+  const memory = '/api/companion/memory';
+  assert.equal((await call(memory)).status, 401);
+  const added = await call(
+    memory,
+    {
+      action: 'add',
+      requestId: 'review-add',
+      kind: 'progress',
+      topic: '线代',
+      text: '停在特征向量',
+      source: 'chat',
+    },
+    first,
+  );
+  assert.equal(added.status, 200);
+  const [fact] = (await added.json()).items;
+  assert.equal(fact.source, 'manual');
+  assert.deepEqual(await (await call(memory, null, second)).json(), { items: [] });
+  const forget = {
+    action: 'forget',
+    id: fact.id,
+    revision: fact.revision,
+    requestId: 'review-forget',
+  };
+  assert.equal((await call(memory, forget, second)).status, 404);
+  assert.deepEqual(await (await call(memory, forget, first)).json(), { items: [] });
   assert.equal(
     (
       await call(

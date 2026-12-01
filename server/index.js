@@ -213,6 +213,8 @@ export function createServer(env = process.env, personalHost = null, review = nu
               : companion.obsidian.read(relativePath),
           );
         }
+        if (pathname === '/api/companion/memory' && req.method === 'GET')
+          return send(res, 200, { items: companion.memory.list() });
         if (pathname === '/api/companion/projects' && req.method === 'GET')
           return send(res, 200, companion.projects());
         if (pathname === '/api/companion/notebooks' && req.method === 'GET') {
@@ -241,6 +243,20 @@ export function createServer(env = process.env, personalHost = null, review = nu
           pathname === '/api/companion/notebooks' ? 384 * 1024 : 96 * 1024,
         );
         switch (pathname) {
+          case '/api/companion/memory': {
+            const { action, id, revision, text, kind, topic, requestId } = data;
+            companion.memory.apply({
+              action,
+              id,
+              revision,
+              text,
+              kind,
+              topic,
+              requestId,
+              source: 'manual',
+            });
+            return send(res, 200, { items: companion.memory.list() });
+          }
           case '/api/companion/obsidian':
             return send(res, 200, companion.obsidian.manage(data));
           case '/api/companion/notebooks/coach':

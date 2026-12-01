@@ -11,6 +11,8 @@ import { editNotebook, getNotebook, listNotebooks } from './notebooks.js';
 import { createNotebookCoach } from './notebook-coach.js';
 import { openObsidianSync } from './obsidian-sync.js';
 import { openCourseDocuments } from './course-documents.js';
+import { openMemoryStore } from './memory.js';
+import { currentReferences } from './memory-chat.js';
 import { listProjects, editProjects, placeItem } from './projects.js';
 import { changeTime, emptyTime } from './study-time.js';
 
@@ -43,6 +45,30 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
   await mkdir(path.join(dir, 'drafts'), { recursive: true });
   const obsidian = await openObsidianSync({ dir, now });
   const documents = await openCourseDocuments({ dir, now });
+  const memory = await openMemoryStore({ dir, now }).catch(() => {
+    console.error('学习记忆暂不可用，本工作区的其他功能可继续使用。');
+    const unavailable = () => {
+      throw fail(503, '学习记忆暂不可用，请稍后再试。');
+    };
+    return { list: unavailable, apply: unavailable, recall: () => [] };
+  });
+  function recall(query, purpose) {
+    try {
+      return memory.recall(query, { purpose, limit: 3 });
+    } catch {
+      return [];
+    }
+  }
+  const memoryContext = (query) => {
+    const items = recall(query, 'lesson');
+    return {
+      facts: items.length
+        ? { learningMemories: items.map(({ kind, topic, text }) => ({ kind, topic, text })) }
+        : {},
+      refs: items.map(({ id, revision }) => ({ id, revision })),
+    };
+  };
+  const memoryIsCurrent = (refs) => currentReferences(memory, refs);
   const file = path.join(dir, 'state.json');
   let state;
   try {
@@ -146,6 +172,35 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     revise(s);
     s.agreement.status = 'paused';
     event(s, at, '已暂停，本轮待发邀请已取消');
+  }
+  async function pauseFromChat(requestId, digest, active, { todayOnly } = {}) {
+    let applied = false;
+    await update((s) => {
+      const receipts = (s.pendingChatPauses ??= []);
+      const previous = receipts.find((r) => r.requestId === requestId);
+      if (previous) {
+        if (previous.digest !== digest) throw fail(409, '这条消息编号已用于其他内容。');
+        applied = previous.applied;
+        return false;
+      }
+      const a = s.agreement;
+      if (
+        active &&
+        a?.id === active.id &&
+        a.version === active.version &&
+        ['scheduled', 'invited'].includes(a.status) &&
+        s.nextWake != null
+      ) {
+        const date = new Intl.DateTimeFormat('en-CA', { timeZone: a.timeZone });
+        if (!todayOnly || date.format(now()) === date.format(s.nextWake)) {
+          pause(s, now());
+          applied = true;
+        }
+      }
+      // Commit the receipt with the pause so a crash cannot pause a later agreement.
+      receipts.push({ requestId, digest, applied });
+    });
+    return applied;
   }
   async function create(input) {
     await update((s) => {
@@ -292,7 +347,10 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             agreement: copy(a),
             text: value,
             lastStop: s.lastStop,
-            history: s.messages.slice(-10, -2),
+            history: s.messages
+              .slice(0, -2)
+              .filter((m) => !m.memoryRefs)
+              .slice(-8),
           },
         };
         if (dialogue.outId) improving.add(dialogue.outId);
@@ -415,9 +473,19 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       const followUp = state.round > 0;
       const recentNotes = obsidian.recent(now());
       const notesVersion = JSON.stringify(recentNotes);
+      const book = a.exercise && state.notebooks?.find((b) => b.id === a.exercise.notebookId);
+      const section = book?.sections.find((entry) => entry.id === a.exercise.sectionId);
+      const wakeQuery = [a.goal, a.source?.name, book?.title, section?.title]
+        .filter(Boolean)
+        .join(' ');
+      const learningMemories = recall(wakeQuery, 'wake');
+      const versionOf = (items) => JSON.stringify(items.map(({ id, revision }) => [id, revision]));
+      const memoryVersion = versionOf(learningMemories);
       // A resumed OpenDot decision must receive exactly the input it started with.
       const wakeKey = [a.id, a.version, due];
       if (recentNotes.length) wakeKey.push(createHash('sha256').update(notesVersion).digest('hex'));
+      if (learningMemories.length)
+        wakeKey.push(createHash('sha256').update(memoryVersion).digest('hex'));
       const decision = await plan(
         a,
         {
@@ -425,11 +493,13 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
           followUp,
           due,
           recentNotes,
+          learningMemories,
           lastInvitationAt: followUp ? due - a.followUpMinutes * 60_000 : null,
           lastStop: state.lastStop,
           prepared: !!state.draft,
           draft: state.draft?.body,
           recentMessages: state.messages
+            .filter((m) => !m.memoryRefs)
             .slice(-8)
             .map(({ role, text, at }) => ({ role, text: text.slice(0, 500), at })),
           databasePath: path.join(dir, 'opendot', wakeKey.join('-') + '.sqlite'),
@@ -439,7 +509,12 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       await update((s) => {
         // A new edit or disconnect while the model was thinking invalidates this
         // decision. Leave the wake pending so the next tick uses current evidence.
-        if (!same(s) || JSON.stringify(obsidian.recent(now())) !== notesVersion) return false;
+        if (
+          !same(s) ||
+          JSON.stringify(obsidian.recent(now())) !== notesVersion ||
+          versionOf(recall(wakeQuery, 'wake')) !== memoryVersion
+        )
+          return false;
         s.nextWake = null;
         if (decision.action === 'wait') {
           s.agreement.status = 'quiet';
@@ -453,12 +528,17 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         }
         // Titles and headings from a private folder belong on the signed-in desk.
         const phoneText =
-          recentNotes.length || a.source
+          recentNotes.length || a.source || learningMemories.length
             ? followUp
               ? '按我们的约定，再来问这一回。手头正顺就继续，想一起学可以打开学习桌。'
               : '到约好的学习时间了。手头正顺就继续，想一起开始可以打开学习桌。'
             : decision.text;
         tell(s, now(), decision.text, true, phoneText);
+        if (learningMemories.length)
+          s.messages.at(-1).memoryRefs = learningMemories.map(({ id, revision }) => ({
+            id,
+            revision,
+          }));
         s.round++;
         s.agreement.status = 'invited';
         event(
@@ -496,6 +576,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
   return {
     obsidian,
     documents,
+    memory,
     async removeDocument(id) {
       await update((s) => {
         documents.remove(id);
@@ -511,11 +592,20 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       });
       return copy(state.studyTime);
     },
-    lessons: createLessonService({ read: () => state, update, env, now }),
+    lessons: createLessonService({
+      read: () => state,
+      update,
+      env,
+      now,
+      memoryContext,
+      memoryIsCurrent,
+    }),
     notebooks: () => ({ notebooks: listNotebooks(state) }),
     notebook: (id) => ({ ...getNotebook(state, id), coachAvailable: modelConfigured(env) }),
     coachNotebook: createNotebookCoach({
       read: () => state,
+      memoryContext,
+      memoryIsCurrent,
       update: (change) =>
         stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
       env,
@@ -552,9 +642,30 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       return listSkills(state, env);
     },
     chats: () => copy(state.chats || []),
-    async chat({ id, text, skillId, location, documentIds }) {
+    async chat({ id, text, skillId, location, documentIds, requestId = randomUUID() }) {
       if (typeof text !== 'string' || !text.trim() || text.length > 4000)
         throw fail(400, '请输入 1 至 4000 字。');
+      if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(requestId))
+        throw fail(400, '无效的消息编号。');
+      const value = text.trim();
+      const digest = createHash('sha256')
+        .update(
+          JSON.stringify([
+            id ?? null,
+            value,
+            skillId ?? null,
+            location?.projectId ?? null,
+            location?.folderId ?? null,
+            documentIds ?? null,
+          ]),
+        )
+        .digest('hex');
+      for (const chat of state.chats || []) {
+        const previous = chat.messages.find((m) => m.role === 'user' && m.requestId === requestId);
+        if (!previous) continue;
+        if (previous.requestDigest !== digest) throw fail(409, '这条消息编号已用于其他内容。');
+        return copy(chat);
+      }
       if (answering) throw fail(429, '还有一条消息正在处理。');
       const thread = id && state.chats?.find((c) => c.id === id);
       if (id && !thread) throw fail(404, '这段对话不存在。');
@@ -582,11 +693,25 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       if (!thread && (state.chats?.length || 0) >= 100)
         throw fail(409, '工作区已达到 100 段对话上限。');
       if ((thread?.messages.length || 0) >= 200) throw fail(409, '请新建对话继续。');
+      // Recover the same attribution if the first write succeeded but the process
+      // stopped before the conversation itself could be saved.
+      const key =
+        thread?.id ||
+        createHash('sha256')
+          .update('chat:' + requestId)
+          .digest('hex')
+          .slice(0, 32);
+      if (!thread && location !== undefined)
+        placeItem({ projectTree: copy(state.projectTree) }, 'chat', key, location);
+      const active = state.agreement;
       answering = true;
       try {
-        const value = text.trim();
-        const result = await chatAnswer({
+        let result = await chatAnswer({
           text: value,
+          memory,
+          requestId,
+          sourceChatId: key,
+          pauseForThisWake: (scope) => pauseFromChat(requestId, digest, active, scope),
           documents,
           documentIds: selected,
           history: thread?.messages || [],
@@ -594,8 +719,14 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
           skillId,
           state,
         });
-        const key = thread?.id || randomUUID();
         await update((s) => {
+          if (result.memoryRefs?.length && !memoryIsCurrent(result.memoryRefs)) {
+            result = {
+              role: 'assistant',
+              text: '这条学习记忆刚刚有变动。请再问一次，我会按最新记录回答。',
+              memoryAction: 'changed',
+            };
+          }
           s.chats ||= [];
           let target = s.chats.find((c) => c.id === key);
           if (!target) {
@@ -607,6 +738,8 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             {
               role: 'user',
               text: value,
+              requestId,
+              requestDigest: digest,
               ...(documentIds !== undefined || selected.length
                 ? { documentIds: selected, attachments }
                 : {}),
@@ -614,6 +747,10 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             result,
           );
           target.updatedAt = now();
+          if (s.pendingChatPauses?.length) {
+            s.pendingChatPauses = s.pendingChatPauses.filter((r) => r.requestId !== requestId);
+            if (!s.pendingChatPauses.length) delete s.pendingChatPauses;
+          }
         });
         return copy(state.chats.find((c) => c.id === key));
       } finally {

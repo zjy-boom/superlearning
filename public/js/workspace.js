@@ -15,6 +15,7 @@ const views = {
   chat: '自由对话',
   study: '学习约定',
   time: '学习热力图',
+  memory: '学习记忆',
   skills: '技能仓库',
   projects: '项目',
   documents: '课件库',
@@ -46,6 +47,7 @@ export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
     ['open-study', next === 'study'],
     ['open-skills', next === 'skills'],
     ['open-time', next === 'time'],
+    ['open-memory', next === 'memory'],
     ['new-chat', next === 'chat'],
   ]) {
     if (active) el(id).setAttribute('aria-current', 'page');
@@ -453,7 +455,7 @@ function restoreRoute() {
     );
   } else if (hash === 'setup') {
     showSetup();
-  } else if (['projects', 'skills', 'time', 'study', 'chat'].includes(hash)) {
+  } else if (['projects', 'skills', 'time', 'study', 'chat', 'memory'].includes(hash)) {
     switchView(hash);
   } else home();
 }

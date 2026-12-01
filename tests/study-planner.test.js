@@ -80,6 +80,13 @@ test('OpenDot commits send and silence at the first wake and distinguishes a mod
   for (const [index, label] of ['OpenDot 模型判断', '同桌决定安静', '模型调用失败'].entries()) {
     if (index) await host.receive('学完了');
     if (index === 1) {
+      host.memory.apply({
+        action: 'add',
+        requestId: 'remember-wake',
+        kind: 'progress',
+        topic: '积分',
+        text: '换元法做到练习五',
+      });
       const { code } = await host.obsidian.manage({ action: 'pair' });
       const { token } = await host.obsidian.pair({ code, folder: '复习' });
       await host.obsidian.sync(token, {
@@ -108,5 +115,8 @@ test('OpenDot commits send and silence at the first wake and distinguishes a mod
   const evidence = JSON.stringify(calls[1].body.messages);
   assert.match(evidence, /recentNoteEdits/);
   assert.match(evidence, /积分换元/);
+  assert.match(evidence, /learningMemories/);
+  assert.match(evidence, /换元法做到练习五/);
+  assert.doesNotMatch(JSON.stringify(calls[0].body.messages), /换元法做到练习五/);
   assert.doesNotMatch(evidence, /私人演算|第四章\//);
 });

@@ -39,6 +39,15 @@ export async function chooseInvitation(agreement, context, env = {}) {
         timeZone: agreement.timeZone,
         occasion: context.followUp ? '约定范围内的最后一次跟进' : '约定时间已到',
         lastConfirmedStop: context.lastStop,
+        ...(context.learningMemories?.length
+          ? {
+              learningMemories: context.learningMemories.map(({ kind, topic, text }) => ({
+                kind,
+                topic,
+                text,
+              })),
+            }
+          : {}),
         recentMessages: context.recentMessages,
         ...(notes.length
           ? {

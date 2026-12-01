@@ -10,6 +10,7 @@ const input = el('ask');
 let threads = [];
 let selected = null;
 let busy = false;
+let lastSubmission = null;
 let attachments = [];
 let attachmentChange = 0;
 let acknowledgedChange = 0;
@@ -242,7 +243,16 @@ function draw() {
     const p = document.createElement('div');
     p.className = 'turn ' + m.role;
     p.textContent = m.text;
-    if (m.role === 'assistant') appendSkillTrace(p, m);
+    if (m.role === 'assistant') {
+      appendSkillTrace(p, m);
+      if (m.memoryRefs?.length) {
+        const reference = document.createElement('a');
+        reference.href = '#memory';
+        reference.className = 'memory-reference';
+        reference.textContent = '参考了学习记忆';
+        p.append(reference);
+      }
+    }
     appendToolsAndSources(p, m);
     el('transcript').append(p);
   }
@@ -317,7 +327,7 @@ el('ask-form').onsubmit = async (e) => {
   const generation = chatGeneration;
   const sentChange = attachmentChange;
   try {
-    const t = await api({
+    const body = {
       id,
       text,
       ...(!id || sentChange !== acknowledgedChange
@@ -325,7 +335,11 @@ el('ask-form').onsubmit = async (e) => {
         : {}),
       ...(!id && chatLocation ? { location: chatLocation } : {}),
       ...(skillId ? { skillId } : {}),
-    });
+    };
+    const key = JSON.stringify([generation, body]);
+    if (lastSubmission?.key !== key) lastSubmission = { key, requestId: crypto.randomUUID() };
+    const t = await api({ ...body, requestId: lastSubmission.requestId });
+    lastSubmission = null;
     threads = [t, ...threads.filter((x) => x.id !== t.id)];
     if (selected === id && chatGeneration === generation) {
       selected = t.id;
