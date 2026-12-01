@@ -2,6 +2,7 @@ import { switchView } from './workspace.js';
 import { renderNotebook } from './notebook-reader.js';
 import { parseMarkdownNote, isObsidianNoteLink } from './note-import.js';
 import { renderExploration } from './notebook-scene.js';
+import { showFolderSync } from './obsidian-sync.js';
 
 const pane = document.getElementById('hub-view');
 const reader = document.getElementById('notebook-view');
@@ -101,7 +102,7 @@ function showImport(query) {
   );
   const form = element('form', null, 'nh-form');
   form.innerHTML = `<label class="nh-upload"><strong>从 Obsidian 导入</strong><span>选择本机仓库里的一篇 .md 笔记</span><input id="nb-file" type="file" aria-describedby="nb-local-hint" accept=".md,.markdown,text/markdown,text/plain"></label>
-  <p class="nh-help" id="nb-local-hint">选文件或粘贴后，正文先留在这台设备上供你预览。看山无法浏览你的 Obsidian 仓库。</p>
+  <p class="nh-help" id="nb-local-hint">选文件或粘贴后，正文先留在这台设备上供你预览。想让后续修改自动更新？<a href="#hub=sync">连接 Obsidian 文件夹</a></p>
   <label for="nb-source">或粘贴大纲、讲义</label>
   <textarea id="nb-source" rows="5" placeholder="## 第一章&#10;粘贴这一章的内容…" maxlength="200000"></textarea>
   <div class="nh-actions"><button type="button" class="nh-button" id="nb-preview">预览章节</button><button type="button" class="nh-link" id="nb-example">用示例试试</button></div>
@@ -292,6 +293,23 @@ function showImport(query) {
     }
   };
   if (query.get('sample') === '1') get('example').click();
+  else if (query.has('syncPath')) {
+    const path = query.get('syncPath');
+    const epoch = ++readingFile;
+    get('note').textContent = '正在打开已同步的笔记…';
+    api('/api/companion/obsidian?' + new URLSearchParams({ path }))
+      .then((note) => {
+        if (epoch !== readingFile || !form.isConnected) return;
+        sourceFile = path.split('/').pop();
+        get('source').value = note.markdown;
+        get('save-hint').textContent =
+          '学习笔记本会保留这次选定的内容和后续作答。文件夹里的同步副本会继续更新。';
+        preview();
+      })
+      .catch((error) => {
+        if (epoch === readingFile && form.isConnected) get('note').textContent = error.message;
+      });
+  }
 }
 
 async function chooseBook(mode, token) {
@@ -371,6 +389,14 @@ function route(hash) {
   switchView('hub', hash);
   const mode = q.get('hub');
   if (mode === 'create') showImport(q);
+  else if (mode === 'sync')
+    showFolderSync(
+      shell(
+        'Obsidian 文件夹',
+        '把一个学习文件夹连到看山。下次约定到点时，同桌就能参考你最近改过的笔记。',
+      ),
+      api,
+    );
   else if (mode === 'explore') renderExploration(pane, { openAction });
   else if (['quiz', 'cards'].includes(mode)) chooseBook(mode, token);
   else goHome();

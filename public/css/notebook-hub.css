@@ -50,6 +50,104 @@
   line-height: 1.6;
   color: #546c59;
 }
+.sync-panel {
+  max-width: 650px;
+}
+.sync-panel p,
+.sync-note small,
+.sync-panel li small {
+  color: #53655a;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.sync-panel [hidden],
+.sync-panel [role='status']:empty {
+  display: none;
+}
+.sync-panel h2 {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.sync-steps {
+  padding-left: 1.6em;
+}
+.sync-steps li {
+  padding: 8px 0 10px 5px;
+}
+.sync-steps strong,
+.sync-note strong {
+  font-size: 14px;
+}
+.sync-steps p,
+.sync-head p {
+  margin: 4px 0 8px;
+}
+.sync-panel code,
+.sync-panel output {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.sync-panel output {
+  display: block;
+  margin: 12px 0 8px;
+  font-family: ui-monospace, monospace;
+}
+.sync-steps small {
+  display: block;
+  margin-top: 4px;
+}
+.sync-panel a,
+.nh-help a {
+  color: #315e44;
+  text-underline-offset: 2px;
+}
+.sync-head,
+.sync-note summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sync-note summary {
+  padding: 10px 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.sync-note summary strong::before {
+  content: '› ';
+}
+.sync-note[open] summary strong::before {
+  content: '⌄ ';
+}
+.sync-note,
+.sync-foot,
+.sync-files {
+  border-top: 1px solid #dfe4db;
+}
+.sync-note:first-child {
+  border: 0;
+}
+.sync-files,
+.sync-foot {
+  margin-top: 16px;
+  padding-top: 8px;
+}
+.sync-confirm {
+  padding: 8px 12px 12px;
+  background: #f3f2ea;
+  border-radius: 8px;
+}
+.sync-note pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24em;
+  overflow-y: auto;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 0 0 14px;
+}
 .nh-form label:not(.nh-upload),
 .nh-field-head {
   font-size: 13px;

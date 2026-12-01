@@ -149,6 +149,11 @@ export async function openReview({
     session(cookie = '') {
       return sessions.get(/(?:^|;\s*)review=([a-f\d]{64})(?:;|$)/.exec(cookie)?.[1]);
     },
+    obsidianFor(credential) {
+      for (const { host } of sessions.values()) {
+        if (host.obsidian.owns(credential)) return host.obsidian;
+      }
+    },
     start() {
       for (const { host } of sessions.values()) host.start();
     },

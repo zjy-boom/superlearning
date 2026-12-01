@@ -73,7 +73,7 @@ export function prepareDraft(agreement, lastStop = '') {
 
 export function makeInvitation(
   agreement,
-  { followUp = false, lastStop = '', prepared = false } = {},
+  { followUp = false, lastStop = '', prepared = false, recentNotes = [] } = {},
 ) {
   const opening = followUp
     ? '按咱们的约定，我再来问这一回。'
@@ -85,6 +85,11 @@ export function makeInvitation(
       agreement.exercisePrompt.slice(0, 200) +
       ' 如果已经在别处学过，可以告诉我。'
     );
+  }
+  if (recentNotes.length && !lastStop) {
+    const latest = recentNotes[0];
+    const topic = (latest.heading || latest.title).replace(/\s+/g, ' ').slice(0, 80);
+    return `${opening}最近同步的笔记里有「${topic}」。如果正好相关，想从这里接着学吗？也可以直接做这一步：${firstStep(agreement.goal)}`;
   }
   const action = lastStop
     ? `上次你说要从「${lastStop}」接。想继续的话，可以顺着手上的内容往下写一句。`

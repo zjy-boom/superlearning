@@ -3,6 +3,15 @@ import { makeInvitation } from './study-policy.js';
 import { runOpenDotDecision } from './opendot-decision.js';
 
 export async function chooseInvitation(agreement, context, env = {}) {
+  const notes = context.recentNotes || [];
+  if (
+    context.followUp &&
+    Number.isFinite(context.lastInvitationAt) &&
+    notes.some(
+      (n) => n.modifiedAt > context.lastInvitationAt && n.modifiedAt >= context.due - 15 * 60_000,
+    )
+  )
+    return { action: 'wait', mode: 'recent-note' };
   if (!modelConfigured(env))
     return { action: 'invite', text: makeInvitation(agreement, context), mode: 'local' };
   try {
@@ -18,6 +27,15 @@ export async function chooseInvitation(agreement, context, env = {}) {
         occasion: context.followUp ? '约定范围内的最后一次跟进' : '约定时间已到',
         lastConfirmedStop: context.lastStop,
         recentMessages: context.recentMessages,
+        ...(notes.length
+          ? {
+              recentNoteEdits: notes.map(({ title, modifiedAt, heading }) => ({
+                title,
+                fileModifiedAt: new Date(modifiedAt).toISOString(),
+                ...(heading ? { heading } : {}),
+              })),
+            }
+          : {}),
         studentWriting: agreement.writing?.slice(-1000),
         preparedDraft: context.draft?.slice(0, 1500),
       },

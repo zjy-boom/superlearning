@@ -151,6 +151,97 @@ test('an uncertain phone delivery stays on the desk without another outgoing nud
   assert.equal(attempts, 1);
 });
 
+test('a synced note can inform a desk invitation without leaking its title or counting study time', async (t) => {
+  const f = await fixture(t);
+  const phone = [];
+  f.host.setChannel({
+    send: async (text) => {
+      phone.push(text);
+      return { accepted: true };
+    },
+  });
+  await f.host.create(agreement);
+  const { code } = await f.host.obsidian.manage({ action: 'pair' });
+  const { token } = await f.host.obsidian.pair({ code, folder: '我的笔记' });
+  const note = {
+    op: 'upsert',
+    path: '演讲提纲.md',
+    markdown: '今天想到一个新的开场。',
+    baseline: false,
+    mtime: agreement.wakeAt - minute,
+  };
+  f.at(note.mtime);
+  await f.host.obsidian.sync(token, { ...note, seq: 1 });
+  f.at(agreement.wakeAt);
+  await f.host.tick();
+  const view = f.host.snapshot();
+  assert.match(view.messages[0].text, /演讲提纲/);
+  assert.doesNotMatch(view.messages[0].text, /今天想到一个|已经完成|学了.*分钟/);
+  assert.equal(phone.length, 1);
+  assert.doesNotMatch(phone[0], /演讲提纲|今天想到一个/);
+  const timeBefore = f.host.studyTime();
+  f.at(agreement.wakeAt + minute);
+  await f.host.obsidian.sync(token, {
+    ...note,
+    seq: 2,
+    mtime: agreement.wakeAt + minute,
+    markdown: '试过另一个开场。',
+  });
+  await f.restart();
+  f.at(agreement.wakeAt + 2 * minute);
+  await f.host.tick();
+  assert.equal(f.host.snapshot().messages.length, 1);
+  assert.equal(f.host.snapshot().agreement.status, 'quiet');
+  assert.match(f.host.snapshot().events.at(-1).label, /本轮不再跟进/);
+  assert.deepEqual(f.host.studyTime(), timeBefore);
+});
+
+test('an edit synced while a decision is in flight makes the next tick reconsider with current data', async (t) => {
+  let entered, release;
+  const waiting = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const contexts = [];
+  const f = await fixture(t, {
+    plan: async (_a, context) => {
+      contexts.push(context);
+      if (contexts.length === 1) {
+        entered();
+        await gate;
+      }
+      return { action: 'invite', text: '从这一步开始。', mode: 'local' };
+    },
+  });
+  const { code } = await f.host.obsidian.manage({ action: 'pair' });
+  const { token } = await f.host.obsidian.pair({ code, folder: '我的笔记' });
+  await f.host.create(agreement);
+  f.at(agreement.wakeAt);
+  const inFlight = f.host.tick();
+  await waiting;
+  try {
+    await f.host.obsidian.sync(token, {
+      seq: 1,
+      op: 'upsert',
+      path: '开场.md',
+      mtime: agreement.wakeAt,
+      baseline: false,
+      markdown: '写下一个问题。',
+    });
+  } finally {
+    release();
+  }
+  await inFlight;
+  assert.equal(f.host.snapshot().messages.length, 0);
+  await f.host.tick();
+  assert.equal(f.host.snapshot().messages.length, 1);
+  assert.deepEqual(contexts[0].recentNotes, []);
+  assert.equal(contexts[1].recentNotes[0].title, '开场');
+  assert.notEqual(contexts[1].databasePath, contexts[0].databasePath);
+});
+
 test('student writing is saved verbatim, survives a restart and rejects an older tab', async (t) => {
   const f = await fixture(t);
   const view = await f.host.create(agreement);

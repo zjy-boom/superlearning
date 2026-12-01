@@ -1,0 +1,9 @@
+{
+  "id": "kanshan-folder-sync",
+  "name": "Kanshan Folder Sync",
+  "version": "1.0.0",
+  "minAppVersion": "1.8.7",
+  "description": "把选定学习文件夹的 Markdown 笔记同步到看山同桌。",
+  "author": "SuperLearning",
+  "isDesktopOnly": false
+}

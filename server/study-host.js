@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createAgreement, decideReply, prepareDraft } from './study-policy.js';
@@ -9,6 +9,7 @@ import { chatAnswer, editSkills, listSkills } from './skills.js';
 import { createLessonService } from './lesson.js';
 import { editNotebook, getNotebook, listNotebooks } from './notebooks.js';
 import { createNotebookCoach } from './notebook-coach.js';
+import { openObsidianSync } from './obsidian-sync.js';
 import { listProjects, editProjects, placeItem } from './projects.js';
 import { changeTime, emptyTime } from './study-time.js';
 
@@ -39,6 +40,7 @@ async function replaceFile(file, data) {
 
 export async function openStudyHost({ dir, now = Date.now, env = {}, plan = chooseInvitation }) {
   await mkdir(path.join(dir, 'drafts'), { recursive: true });
+  const obsidian = await openObsidianSync({ dir, now });
   const file = path.join(dir, 'state.json');
   let state;
   try {
@@ -86,7 +88,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     s.nextWake = null;
     s.pending = s.pending.filter((item) => item.status === 'sending');
   }
-  function tell(s, at, text, notify) {
+  function tell(s, at, text, notify, phoneText = text) {
     message(s, at, 'companion', text);
     if (notify && channel)
       s.pending.push({
@@ -94,7 +96,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         version: s.agreement.version,
         goalId: s.agreement.id,
         ...(s.agreement.exercise ? { exercise: s.agreement.exercise } : {}),
-        text,
+        text: phoneText,
         status: 'queued',
         expiresAt: at + 15 * 60_000,
       });
@@ -364,37 +366,50 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       }
       if (due > now() || !same(state)) return;
       const followUp = state.round > 0;
+      const recentNotes = obsidian.recent(now());
+      const notesVersion = JSON.stringify(recentNotes);
+      // A resumed OpenDot decision must receive exactly the input it started with.
+      const wakeKey = [a.id, a.version, due];
+      if (recentNotes.length) wakeKey.push(createHash('sha256').update(notesVersion).digest('hex'));
       const decision = await plan(
         a,
         {
           followUp,
           due,
+          recentNotes,
+          lastInvitationAt: followUp ? due - a.followUpMinutes * 60_000 : null,
           lastStop: state.lastStop,
           prepared: !!state.draft,
           draft: state.draft?.body,
           recentMessages: state.messages
             .slice(-8)
             .map(({ role, text, at }) => ({ role, text: text.slice(0, 500), at })),
-          databasePath: path.join(dir, 'opendot', a.id + '-' + a.version + '-' + due + '.sqlite'),
+          databasePath: path.join(dir, 'opendot', wakeKey.join('-') + '.sqlite'),
         },
         env,
       );
       await update((s) => {
-        if (!same(s)) return false;
+        // A new edit or disconnect while the model was thinking invalidates this
+        // decision. Leave the wake pending so the next tick uses current evidence.
+        if (!same(s) || JSON.stringify(obsidian.recent(now())) !== notesVersion) return false;
         s.nextWake = null;
         if (decision.action === 'wait') {
           s.agreement.status = 'quiet';
-          event(
-            s,
-            now(),
-            decision.mode === 'unavailable'
-              ? 'OpenDot 模型调用失败，本轮未发送'
-              : '同桌决定安静，已结束本轮跟进' +
-                  (decision.mode === 'model' ? ' · OpenDot 模型判断' : ''),
-          );
+          const reasons = {
+            'recent-note': '上次邀请后同步了新的笔记改动，本轮不再跟进',
+            unavailable: 'OpenDot 模型调用失败，本轮未发送',
+            model: '同桌决定安静，已结束本轮跟进 · OpenDot 模型判断',
+          };
+          event(s, now(), reasons[decision.mode] || '同桌决定安静，已结束本轮跟进');
           return;
         }
-        tell(s, now(), decision.text, true);
+        // Titles and headings from a private folder belong on the signed-in desk.
+        const phoneText = recentNotes.length
+          ? followUp
+            ? '按我们的约定，再来问这一回。手头正顺就继续，想一起学可以打开学习桌。'
+            : '到约好的学习时间了。手头正顺就继续，想一起开始可以打开学习桌。'
+          : decision.text;
+        tell(s, now(), decision.text, true, phoneText);
         s.round++;
         s.agreement.status = 'invited';
         event(
@@ -430,6 +445,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     });
   }
   return {
+    obsidian,
     studyTime: () => copy(state.studyTime || emptyTime()),
     async changeStudyTime(data) {
       await update((s) => {
@@ -443,7 +459,8 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     notebook: (id) => ({ ...getNotebook(state, id), coachAvailable: modelConfigured(env) }),
     coachNotebook: createNotebookCoach({
       read: () => state,
-      update: (change) => stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
+      update: (change) =>
+        stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
       env,
     }),
     async changeNotebook(data) {
