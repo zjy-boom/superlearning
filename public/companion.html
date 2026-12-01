@@ -19,6 +19,7 @@
     <script type="module" src="/js/notebook-hub.js"></script>
     <link rel="stylesheet" href="/css/learning-hub.css" />
     <link rel="stylesheet" href="/css/heatmap-preview.css" />
+    <link rel="stylesheet" href="/css/course-documents.css" />
     <link rel="stylesheet" href="/css/study-overview.css" />
     <link rel="stylesheet" href="/css/sidebar-toggle.css" />
     <script type="module" src="/js/sidebar-toggle.js"></script>
@@ -125,6 +126,7 @@
               <div class="hub-section-head">
                 <h2 id="hub-shelf-title">我的学习笔记本</h2>
                 <div class="hub-class-links">
+                  <a class="course-library-link" href="#documents">课件库</a>
                   <button type="button" data-hub-action="sync">Obsidian 文件夹</button>
                   <button type="button" class="hub-add" data-hub-action="create">
                     ＋ 新建笔记本
@@ -245,8 +247,29 @@
             placeholder="聊聊你正学到哪儿，也可以问我别的事…"
           ></textarea>
           <div id="skill-choice" hidden></div>
+          <div id="chat-attachments" class="course-chips" aria-label="对话附件" hidden></div>
+          <input type="file" id="chat-file" accept=".pdf,.docx,.pptx" multiple hidden />
+          <div id="chat-tool-menu" class="course-tool-menu" hidden>
+            <a href="#documents">选择已上传课件</a>
+            <button type="button" id="pick-skill">选择技能</button>
+            <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
+            <button type="button" id="tool-review-plan">
+              排复习日期 <code>/review-plan</code>
+            </button>
+            <button type="button" id="tool-mcp">查看远端工具 <code>/mcp</code></button>
+          </div>
           <div class="ask-tools">
-            <button type="button" id="pick-skill">技能</button>
+            <button type="button" id="chat-upload" title="上传 PDF、Word 或 PowerPoint 到课件库">
+              上传课件
+            </button>
+            <button
+              type="button"
+              id="chat-tools"
+              aria-expanded="false"
+              aria-controls="chat-tool-menu"
+            >
+              工具
+            </button>
             <button class="study-open" type="button">◷ 学习约定</button
             ><button id="ask-send" type="submit" aria-label="发送消息">↑</button>
           </div>
@@ -257,6 +280,7 @@
         <p id="ask-error" role="status"></p>
       </div>
       <section id="skills-view" class="desk-scroll" hidden></section>
+      <section id="documents-view" class="desk-scroll" aria-label="课件" hidden></section>
       <template id="study-glance-template">
         <div class="glance-label"><i aria-hidden="true"></i><span>学习约定</span></div>
         <h2 data-glance-goal>正在读取约定…</h2>

@@ -1,5 +1,6 @@
 import { showPhoneSettings } from './phone.js';
 import { switchView } from './workspace.js';
+import { documentHash } from './course-documents.js';
 const byId = (id) => document.getElementById(id);
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const fullTime = new Intl.DateTimeFormat('zh-CN', {
@@ -52,7 +53,7 @@ function updateStudyDate() {
   }
 }
 updateStudyDate();
-function showGlance(stage, label, goal, detail, action, exercise) {
+function showGlance(stage, label, goal, detail, action, exercise, source) {
   for (const card of glanceCards) {
     card.dataset.stage = stage;
     const values = [
@@ -66,16 +67,18 @@ function showGlance(stage, label, goal, detail, action, exercise) {
       if (field.textContent !== text) field.textContent = text;
     }
     const practice = card.querySelector('[data-glance-exercise]');
-    practice.hidden = !exercise;
-    if (exercise) {
-      const href =
-        '#' +
-        new URLSearchParams({
-          notebook: exercise.notebookId,
-          section: exercise.sectionId,
-          mode: 'quiz',
-        });
+    practice.hidden = !exercise && !source;
+    if (exercise || source) {
+      const href = source
+        ? documentHash(source.documentId, source.index)
+        : '#' +
+          new URLSearchParams({
+            notebook: exercise.notebookId,
+            section: exercise.sectionId,
+            mode: 'quiz',
+          });
       if (practice.getAttribute('href') !== href) practice.setAttribute('href', href);
+      practice.textContent = source ? '回到课件原文' : '回到本节练习';
     } else practice.removeAttribute('href');
   }
 }
@@ -114,6 +117,7 @@ function renderGlance(agreement, state, channelName) {
     details[stage] || '',
     stage === 'invited' ? '回复同桌' : stage === 'paused' ? '调整约定' : '查看约定',
     agreement.exercise,
+    agreement.source,
   );
 }
 
@@ -174,11 +178,12 @@ function detachExercise() {
   exerciseHint.hidden = true;
 }
 byId('goal').addEventListener('input', () => {
-  if (exerciseDraft && byId('goal').value.trim() !== exerciseDraft.goal) detachExercise();
+  if (exerciseDraft?.source) exerciseDraft.goal = byId('goal').value.trim();
+  else if (exerciseDraft && byId('goal').value.trim() !== exerciseDraft.goal) detachExercise();
 });
 
-document.addEventListener('kanshan:remind-section', async ({ detail }) => {
-  if (!detail?.notebookId || !detail.sectionId) return;
+async function prepareStudyReview(detail, source) {
+  if (!source && (!detail?.notebookId || !detail.sectionId)) return;
   const intent = ++exerciseIntent;
   switchView('study');
   try {
@@ -194,13 +199,21 @@ document.addEventListener('kanshan:remind-section', async ({ detail }) => {
       );
       return;
     }
-    const goal = ('练习「' + detail.title + '」').slice(0, 200);
-    const material = String(detail.body || '').slice(0, 20000);
-    exerciseDraft = { notebookId: detail.notebookId, sectionId: detail.sectionId, goal, material };
+    const goal = (
+      source ? '复习「' + detail.name + '」' + detail.label : '练习「' + detail.title + '」'
+    ).slice(0, 200);
+    const material = source ? '' : String(detail.body || '').slice(0, 20000);
+    exerciseDraft = source
+      ? { source, goal, material }
+      : { notebookId: detail.notebookId, sectionId: detail.sectionId, goal, material };
     byId('goal').value = goal;
     byId('material').value = material;
     byId('wake').value = localInputValue(Date.now() + 30 * 60_000);
-    exerciseHint.replaceChildren(document.createTextNode('手机通知将打开本节小测。 '));
+    exerciseHint.replaceChildren(
+      document.createTextNode(
+        source ? '已关联课件原文 · ' + detail.label + ' ' : '手机通知将打开本节小测。 ',
+      ),
+    );
     const clear = textNode('button', '解除关联');
     clear.type = 'button';
     clear.className = 'plain';
@@ -213,10 +226,18 @@ document.addEventListener('kanshan:remind-section', async ({ detail }) => {
     if (intent === exerciseIntent && document.body.dataset.view === 'study')
       notice(error.message, 'action');
   }
-});
+}
+document.addEventListener('kanshan:remind-section', ({ detail }) => prepareStudyReview(detail));
+document.addEventListener('kanshan:remind-source', ({ detail }) =>
+  prepareStudyReview(detail, { documentId: detail.documentId, index: detail.index }),
+);
 
 byId('study-to-course').onclick = () => {
   if (!latestAgreement) return;
+  if (latestAgreement.source) {
+    location.hash = documentHash(latestAgreement.source.documentId, latestAgreement.source.index);
+    return;
+  }
   if (latestAgreement.exercise) {
     const { notebookId, sectionId } = latestAgreement.exercise;
     document.dispatchEvent(
@@ -371,9 +392,11 @@ function render(state) {
   byId('reply-text').disabled = !active;
   replyForm.querySelector('button').disabled = !active;
   if (active) {
-    byId('study-to-course').textContent = agreement.exercise
-      ? '回到本节练习 →'
-      : '把这个目标带进课堂 →';
+    byId('study-to-course').textContent = agreement.source
+      ? '回到课件原文 →'
+      : agreement.exercise
+        ? '回到本节练习 →'
+        : '把这个目标带进课堂 →';
     byId('current-goal').textContent = agreement.goal;
     byId('current-time').textContent = formatTime(agreement.wakeAt, fullTime) + '（本地时间）';
     byId('current-channel').textContent = channelName;
@@ -504,7 +527,14 @@ createForm.addEventListener('submit', async (event) => {
     {
       goal,
       ...(exerciseDraft?.goal === goal
-        ? { exercise: { notebookId: exerciseDraft.notebookId, sectionId: exerciseDraft.sectionId } }
+        ? exerciseDraft.source
+          ? { source: exerciseDraft.source }
+          : {
+              exercise: {
+                notebookId: exerciseDraft.notebookId,
+                sectionId: exerciseDraft.sectionId,
+              },
+            }
         : {}),
       material: byId('material').value.trim(),
       timeZone: zone,

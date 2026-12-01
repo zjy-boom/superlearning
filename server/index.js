@@ -6,6 +6,7 @@ import { modelConfigured, reply } from './coach.js';
 import { openStudyHost } from './study-host.js';
 import { createTelegramChannel } from './study-telegram.js';
 import { openReview } from './review.js';
+import { maxDocumentBytes } from './course-documents.js';
 
 const publicRoot = fileURLToPath(new URL('../public/', import.meta.url));
 const types = {
@@ -71,6 +72,7 @@ function requireLocalWorkspace(req) {
 
 export function createServer(env = process.env, personalHost = null, review = null) {
   let active = 0;
+  let uploads = 0;
   let modelCalls = [];
   return http.createServer(async (req, res) => {
     try {
@@ -143,6 +145,64 @@ export function createServer(env = process.env, personalHost = null, review = nu
         if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
           throw fail(403, '请求来源无效。');
         if (!companion) throw fail(503, '督学工作区尚未启动。');
+        if (pathname === '/api/companion/documents') {
+          const query = new URL(req.url, 'http://localhost').searchParams;
+          const docs = companion.documents;
+          const id = query.get('id');
+          if (req.method === 'DELETE') {
+            if (!req.headers.origin || (review && req.headers.origin !== review.origin.origin))
+              throw fail(403, '请从当前工作区删除课件。');
+            return send(res, 200, await companion.removeDocument(id));
+          }
+          if (req.method === 'GET') {
+            if (!id) return send(res, 200, { documents: docs.list() });
+            if (query.get('download') === '1') {
+              const { name, bytes } = docs.download(id);
+              res.writeHead(200, {
+                'Cache-Control': 'no-store',
+                'Content-Type': 'application/octet-stream',
+                'Content-Disposition':
+                  "attachment; filename*=UTF-8''" +
+                  encodeURIComponent(name).replace(
+                    /['()*]/g,
+                    (ch) => '%' + ch.charCodeAt(0).toString(16),
+                  ),
+              });
+              return res.end(bytes);
+            }
+            return send(
+              res,
+              200,
+              query.has('unit') ? docs.read(id, Number(query.get('unit'))) : docs.get(id),
+            );
+          }
+          if (req.method !== 'POST') throw fail(405, '请求方法无效。');
+          if (
+            ![
+              'application/octet-stream',
+              'application/pdf',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            ].includes(req.headers['content-type']?.split(';')[0])
+          )
+            throw fail(415, '请直接上传 PDF、DOCX 或 PPTX 文件。');
+          if (Number(req.headers['content-length']) > maxDocumentBytes)
+            throw fail(413, '课件不能超过 10 MiB。');
+          if (uploads >= 2) throw fail(429, '正在解析其他课件，请稍后重试。');
+          uploads++;
+          try {
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of req) {
+              size += chunk.length;
+              if (size > maxDocumentBytes) throw fail(413, '课件不能超过 10 MiB。');
+              chunks.push(chunk);
+            }
+            return send(res, 201, await docs.add(query.get('name'), Buffer.concat(chunks, size)));
+          } finally {
+            uploads--;
+          }
+        }
         if (pathname === '/api/companion/obsidian' && req.method === 'GET') {
           const relativePath = new URL(req.url, 'http://localhost').searchParams.get('path');
           return send(

@@ -17,6 +17,7 @@ const views = {
   time: '学习热力图',
   skills: '技能仓库',
   projects: '项目',
+  documents: '课件库',
   setup: '新建课堂',
 };
 let setupLocation = null;
@@ -41,7 +42,7 @@ export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
   for (const key of Object.keys(views)) el(key + '-view').hidden = next !== key;
   el('view-title').textContent = views[next];
   for (const [id, active] of [
-    ['home-nav', ['desk', 'reader', 'setup', 'hub', 'notebook'].includes(next)],
+    ['home-nav', ['desk', 'reader', 'setup', 'hub', 'notebook', 'documents'].includes(next)],
     ['open-study', next === 'study'],
     ['open-skills', next === 'skills'],
     ['open-time', next === 'time'],
@@ -438,7 +439,9 @@ el('file-resource').onclick = () => {
 function restoreRoute() {
   const hash = location.hash.slice(1);
   const params = new URLSearchParams(hash);
-  if (params.has('hub') || params.has('notebook')) {
+  if (hash === 'documents' || params.has('document')) {
+    document.dispatchEvent(new Event('kanshan:open-documents'));
+  } else if (params.has('hub') || params.has('notebook')) {
     document.dispatchEvent(new Event('kanshan:restore-hub'));
   } else if (params.get('lesson')) {
     openLesson(params.get('lesson'), Math.max(0, Number(params.get('part') || 1) - 1) || 0);

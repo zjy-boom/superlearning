@@ -55,6 +55,17 @@ test('notification clicks open the saved exercise on the app origin; old and mal
   });
   assert.equal(opened[1], 'https://workspace.example/companion.html#study');
   assert.equal(opened[2], opened[1]);
+  const source = { documentId: 'a'.repeat(64), index: 3 };
+  await event('push', { data: { json: () => ({ body: '约好了', source }) } });
+  await event('notificationclick', { notification: { data: stored.data, close() {} } });
+  assert.equal(
+    opened[3],
+    'https://workspace.example/companion.html#document=' + source.documentId + '&unit=3',
+  );
+  await event('notificationclick', {
+    notification: { data: { source: { ...source, index: -1 } }, close() {} },
+  });
+  assert.equal(opened[4], opened[1]);
   let focused = false;
   self.clients.matchAll = async () => [
     {
@@ -71,5 +82,5 @@ test('notification clicks open the saved exercise on the app origin; old and mal
   ];
   await event('notificationclick', { notification: { close() {}, data: { exercise } } });
   assert.equal(focused, true);
-  assert.equal(opened.length, 3);
+  assert.equal(opened.length, 5);
 });

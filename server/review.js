@@ -99,7 +99,7 @@ export async function openReview({
     }
     const channel = {
       type: 'webpush',
-      async send(text, exercise) {
+      async send(text, exercise, source) {
         const target = subscription;
         if (!target) return { accepted: false };
         try {
@@ -109,6 +109,7 @@ export async function openReview({
               title: '看山同桌',
               body: text.slice(0, 400),
               ...(exercise ? { exercise } : {}),
+              ...(source ? { source: { documentId: source.documentId, index: source.index } } : {}),
             }),
             {
               TTL: 300,

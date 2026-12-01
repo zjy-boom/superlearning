@@ -3,6 +3,15 @@ import { makeInvitation } from './study-policy.js';
 import { runOpenDotDecision } from './opendot-decision.js';
 
 export async function chooseInvitation(agreement, context, env = {}) {
+  // A deleted source must never make a previously accepted study time unusable.
+  if (agreement.source && context.documents?.stat) {
+    try {
+      context.documents.stat(agreement.source.documentId);
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      agreement = { ...agreement, source: null };
+    }
+  }
   const notes = context.recentNotes || [];
   if (
     context.followUp &&
@@ -15,11 +24,15 @@ export async function chooseInvitation(agreement, context, env = {}) {
   if (!modelConfigured(env))
     return { action: 'invite', text: makeInvitation(agreement, context), mode: 'local' };
   try {
+    let hasSourceText = false;
     const text = await runOpenDotDecision(
       context.databasePath,
       {
         goal: agreement.goal,
         material: agreement.material.slice(0, 4000),
+        ...(agreement.source
+          ? { agreedSource: { name: agreement.source.name, label: agreement.source.label } }
+          : {}),
         ...(agreement.exercisePrompt ? { scheduledPractice: agreement.exercisePrompt } : {}),
         tone: agreement.tone,
         wakeAt: new Date(context.due).toISOString(),
@@ -40,11 +53,24 @@ export async function chooseInvitation(agreement, context, env = {}) {
         preparedDraft: context.draft?.slice(0, 1500),
       },
       env,
+      agreement.source && context.documents
+        ? async () => {
+            const part = await context.documents.read(
+              agreement.source.documentId,
+              agreement.source.index,
+            );
+            hasSourceText = Boolean(part.text?.trim());
+            return part;
+          }
+        : undefined,
     );
     const decision = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
     if (decision.action === 'wait') return { action: 'wait', mode: 'model' };
-    if (decision.action === 'invite' && typeof decision.text === 'string' && decision.text.trim())
+    if (decision.action === 'invite' && typeof decision.text === 'string' && decision.text.trim()) {
+      if (agreement.source && !hasSourceText)
+        return { action: 'invite', text: makeInvitation(agreement, context), mode: 'local' };
       return { action: 'invite', text: decision.text.trim().slice(0, 450), mode: 'model' };
+    }
   } catch {
     // Model exceptions can contain supplier headers or private user text.
   }

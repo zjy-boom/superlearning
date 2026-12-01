@@ -10,6 +10,7 @@ import { createLessonService } from './lesson.js';
 import { editNotebook, getNotebook, listNotebooks } from './notebooks.js';
 import { createNotebookCoach } from './notebook-coach.js';
 import { openObsidianSync } from './obsidian-sync.js';
+import { openCourseDocuments } from './course-documents.js';
 import { listProjects, editProjects, placeItem } from './projects.js';
 import { changeTime, emptyTime } from './study-time.js';
 
@@ -41,6 +42,7 @@ async function replaceFile(file, data) {
 export async function openStudyHost({ dir, now = Date.now, env = {}, plan = chooseInvitation }) {
   await mkdir(path.join(dir, 'drafts'), { recursive: true });
   const obsidian = await openObsidianSync({ dir, now });
+  const documents = await openCourseDocuments({ dir, now });
   const file = path.join(dir, 'state.json');
   let state;
   try {
@@ -70,6 +72,29 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     queue = work.catch(() => {});
     return work;
   }
+  // Keep nextWake intact. A decision using the old source fails its version check.
+  function detachDocument(s, id) {
+    if (s.agreement?.source?.documentId !== id || s.agreement.status === 'closed') return false;
+    const oldVersion = s.agreement.version;
+    delete s.agreement.source;
+    s.agreement.version++;
+    for (const item of s.pending) {
+      if (item.goalId === s.agreement.id && item.source?.documentId === id) {
+        delete item.source;
+        if (item.version === oldVersion) item.version = s.agreement.version;
+      }
+    }
+    return true;
+  }
+  const boundDocument = state.agreement?.source?.documentId;
+  if (boundDocument && state.agreement.status !== 'closed') {
+    try {
+      documents.stat(boundDocument);
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      await update((s) => detachDocument(s, boundDocument));
+    }
+  }
   function snapshot() {
     return copy({
       agreement: state.agreement,
@@ -96,6 +121,14 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         version: s.agreement.version,
         goalId: s.agreement.id,
         ...(s.agreement.exercise ? { exercise: s.agreement.exercise } : {}),
+        ...(s.agreement.source
+          ? {
+              source: {
+                documentId: s.agreement.source.documentId,
+                index: s.agreement.source.index,
+              },
+            }
+          : {}),
         text: phoneText,
         status: 'queued',
         expiresAt: at + 15 * 60_000,
@@ -124,6 +157,14 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         agreement = createAgreement(input, at);
       } catch (error) {
         throw fail(400, error.message);
+      }
+      if (input.source != null) {
+        if (input.exercise != null) throw fail(400, '一次约定只能关联一处课件或一道练习。');
+        const { documentId, index, label, name } = documents.read(
+          input.source.documentId,
+          input.source.index,
+        );
+        agreement.source = { documentId, index, label, name };
       }
       if (input.exercise != null) {
         const book = s.notebooks?.find((n) => n.id === input.exercise.notebookId);
@@ -234,7 +275,13 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         if (!result.progress && !result.stopPoint)
           event(s, at, '已收到学生回复，本轮开工提醒已收住');
       }
-      tell(s, at, reply, Boolean(inboundId));
+      tell(
+        s,
+        at,
+        reply,
+        Boolean(inboundId),
+        a.source ? '同桌已在学习桌回复你，打开可以继续。' : reply,
+      );
       if (result.kind === 'message' && modelConfigured(env)) {
         dialogue = {
           id: a.id,
@@ -267,7 +314,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             const last = s.messages.find((item) => item.id === dialogue.messageId);
             if (!last) return false;
             last.text = interpreted.reply;
-            if (out) out.text = interpreted.reply;
+            if (out && !out.source) out.text = interpreted.reply;
             if (interpreted.progress && ['started', 'progress'].includes(interpreted.kind)) {
               if (s.agreement.status !== 'paused') s.agreement.status = 'engaged';
               event(s, now(), '学生自述进展 · ' + interpreted.progress);
@@ -308,7 +355,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         if (!out) break;
         let accepted = false;
         try {
-          accepted = (await channel.send(out.text, out.exercise)).accepted === true;
+          accepted = (await channel.send(out.text, out.exercise, out.source)).accepted === true;
         } catch {
           /* status unknown */
         }
@@ -374,6 +421,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       const decision = await plan(
         a,
         {
+          documents,
           followUp,
           due,
           recentNotes,
@@ -404,11 +452,12 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
           return;
         }
         // Titles and headings from a private folder belong on the signed-in desk.
-        const phoneText = recentNotes.length
-          ? followUp
-            ? '按我们的约定，再来问这一回。手头正顺就继续，想一起学可以打开学习桌。'
-            : '到约好的学习时间了。手头正顺就继续，想一起开始可以打开学习桌。'
-          : decision.text;
+        const phoneText =
+          recentNotes.length || a.source
+            ? followUp
+              ? '按我们的约定，再来问这一回。手头正顺就继续，想一起学可以打开学习桌。'
+              : '到约好的学习时间了。手头正顺就继续，想一起开始可以打开学习桌。'
+            : decision.text;
         tell(s, now(), decision.text, true, phoneText);
         s.round++;
         s.agreement.status = 'invited';
@@ -446,6 +495,14 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
   }
   return {
     obsidian,
+    documents,
+    async removeDocument(id) {
+      await update((s) => {
+        documents.remove(id);
+        return detachDocument(s, id);
+      });
+      return { deleted: true };
+    },
     studyTime: () => copy(state.studyTime || emptyTime()),
     async changeStudyTime(data) {
       await update((s) => {
@@ -495,12 +552,33 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       return listSkills(state, env);
     },
     chats: () => copy(state.chats || []),
-    async chat({ id, text, skillId, location }) {
+    async chat({ id, text, skillId, location, documentIds }) {
       if (typeof text !== 'string' || !text.trim() || text.length > 4000)
         throw fail(400, '请输入 1 至 4000 字。');
       if (answering) throw fail(429, '还有一条消息正在处理。');
       const thread = id && state.chats?.find((c) => c.id === id);
       if (id && !thread) throw fail(404, '这段对话不存在。');
+      let selected =
+        documentIds === undefined
+          ? thread?.messages.findLast((m) => m.role === 'user' && Array.isArray(m.documentIds))
+              ?.documentIds || []
+          : documentIds;
+      if (
+        !Array.isArray(selected) ||
+        selected.length > 4 ||
+        new Set(selected).size !== selected.length
+      )
+        throw fail(400, '每次最多选择四份不同的课件。');
+      const attachments = [];
+      for (const id of selected) {
+        try {
+          const { name, kind } = documents.stat(id);
+          attachments.push({ id, name, kind });
+        } catch (error) {
+          if (documentIds !== undefined || error.status !== 404) throw error;
+        }
+      }
+      selected = attachments.map((item) => item.id);
       if (!thread && (state.chats?.length || 0) >= 100)
         throw fail(409, '工作区已达到 100 段对话上限。');
       if ((thread?.messages.length || 0) >= 200) throw fail(409, '请新建对话继续。');
@@ -509,6 +587,8 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         const value = text.trim();
         const result = await chatAnswer({
           text: value,
+          documents,
+          documentIds: selected,
           history: thread?.messages || [],
           env,
           skillId,
@@ -523,7 +603,16 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             if (location !== undefined) placeItem(s, 'chat', key, location);
             s.chats.unshift(target);
           }
-          target.messages.push({ role: 'user', text: value }, result);
+          target.messages.push(
+            {
+              role: 'user',
+              text: value,
+              ...(documentIds !== undefined || selected.length
+                ? { documentIds: selected, attachments }
+                : {}),
+            },
+            result,
+          );
           target.updatedAt = now();
         });
         return copy(state.chats.find((c) => c.id === key));

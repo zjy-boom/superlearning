@@ -86,6 +86,16 @@ export function makeInvitation(
       ' 如果已经在别处学过，可以告诉我。'
     );
   }
+  if (agreement.source) {
+    return (
+      opening +
+      '打开《' +
+      agreement.source.name +
+      '》的' +
+      agreement.source.label +
+      '，试着用一句话讲清这部分的要点。已经复习过的话，告诉我你停在哪里就好。'
+    );
+  }
   if (recentNotes.length && !lastStop) {
     const latest = recentNotes[0];
     const topic = (latest.heading || latest.title).replace(/\s+/g, ' ').slice(0, 80);
