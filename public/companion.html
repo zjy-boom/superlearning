@@ -18,6 +18,10 @@
     <link rel="stylesheet" href="/css/notebook-reader.css" />
     <script type="module" src="/js/notebook-hub.js"></script>
     <link rel="stylesheet" href="/css/learning-hub.css" />
+    <link rel="stylesheet" href="/css/heatmap-preview.css" />
+    <link rel="stylesheet" href="/css/study-overview.css" />
+    <link rel="stylesheet" href="/css/sidebar-toggle.css" />
+    <script type="module" src="/js/sidebar-toggle.js"></script>
     <script type="module" src="/js/hub-home.js"></script>
     <script type="module" src="/js/projects.js"></script>
     <script type="module" src="/js/agent.js"></script>
@@ -49,7 +53,30 @@
     </aside>
     <main class="chat-space">
       <header class="agent-bar">
-        <button id="toggle-side" aria-label="切换侧栏" aria-expanded="false">☰</button
+        <button
+          type="button"
+          id="toggle-side"
+          aria-label="收起侧栏"
+          title="收起侧栏"
+          aria-controls="sidebar"
+          aria-expanded="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="21"
+            height="21"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect x="2.75" y="4" width="18.5" height="16" rx="3" />
+            <path d="M9 4v16" />
+            <path class="sidebar-arrow" d="m16 9-3 3 3 3" />
+          </svg></button
         ><strong id="view-title">学习工作台</strong
         ><button id="file-resource" class="file-resource" hidden>收录到项目</button
         ><span id="model-status">正在连接</span>
@@ -57,10 +84,15 @@
       <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title">
         <div class="hub-scroll">
           <div class="hub-inner">
-            <header class="hub-heading">
-              <span class="hub-cap" aria-hidden="true"><i></i></span>
-              <h1 id="hub-title">进阶学习体验</h1>
+            <header class="study-heading">
+              <h1 id="hub-title">今天的自习桌</h1>
+              <time data-study-date></time>
             </header>
+            <div class="study-overview">
+              <section data-study-glance aria-label="学习约定"></section>
+              <section class="heat-preview" data-heat-preview aria-label="近期学习热力图"></section>
+            </div>
+            <h2 class="activity-heading">进阶学习体验</h2>
             <nav class="hub-activities" aria-label="学习活动">
               <button type="button" class="hub-activity" data-hub-action="create">
                 <span class="hub-art hub-art-book" aria-hidden="true">
@@ -112,13 +144,6 @@
               <div id="my-lessons" aria-live="polite">正在读取课堂…</div>
               <p class="workspace-status" id="desk-note" role="status"></p>
             </section>
-            <button type="button" class="hub-agreement study-open">
-              <span
-                ><strong id="home-goal">和同桌约个时间</strong
-                ><small id="home-wake">设置一次主动提醒</small></span
-              >
-              <span aria-hidden="true">↗</span>
-            </button>
             <span id="desk-date" hidden></span>
           </div>
         </div>
@@ -199,10 +224,16 @@
         </div>
       </section>
       <div class="chat-canvas" id="chat-view" hidden>
-        <section class="welcome" id="welcome">
-          <img src="/assets/mark.svg" alt="" />
-          <h1>今天想做什么？</h1>
-        </section>
+        <div class="welcome" id="welcome">
+          <header class="study-heading">
+            <h1>和同桌聊聊</h1>
+            <time data-study-date></time>
+          </header>
+          <div class="study-overview">
+            <section data-study-glance aria-label="学习约定"></section>
+            <section class="heat-preview" data-heat-preview aria-label="近期学习热力图"></section>
+          </div>
+        </div>
         <div id="transcript" role="log" aria-live="polite"></div>
         <form id="ask-form" class="ask-form">
           <textarea
@@ -211,7 +242,7 @@
             maxlength="4000"
             rows="2"
             aria-label="给看山发消息"
-            placeholder="问个问题，或交代一件事…"
+            placeholder="聊聊你正学到哪儿，也可以问我别的事…"
           ></textarea>
           <div id="skill-choice" hidden></div>
           <div class="ask-tools">
@@ -221,12 +252,22 @@
           </div>
         </form>
         <div class="quick-prompts" id="quick-prompts">
-          <button id="list-starter">整理成清单</button><button id="word-starter">统计字数</button
-          ><button class="study-open">约个学习时间</button>
+          <button id="list-starter">整理成清单</button><button id="word-starter">统计字数</button>
         </div>
         <p id="ask-error" role="status"></p>
       </div>
       <section id="skills-view" class="desk-scroll" hidden></section>
+      <template id="study-glance-template">
+        <div class="glance-label"><i aria-hidden="true"></i><span>学习约定</span></div>
+        <h2 data-glance-goal>正在读取约定…</h2>
+        <p data-glance-detail></p>
+        <div class="glance-actions">
+          <button type="button">
+            <span data-glance-action>查看约定</span><span aria-hidden="true">→</span>
+          </button>
+          <a data-glance-exercise hidden>回到本节练习</a>
+        </div>
+      </template>
       <section id="notebook-view" class="desk-scroll" aria-label="学习笔记本" hidden></section>
       <section id="hub-view" class="desk-scroll" aria-label="进阶学习活动" hidden></section>
       <section id="projects-view" class="desk-scroll" hidden></section>

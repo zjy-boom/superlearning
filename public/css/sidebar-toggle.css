@@ -1,0 +1,32 @@
+.agent-bar #toggle-side {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  color: #516157;
+  background: transparent;
+}
+.agent-bar #toggle-side:hover {
+  color: #214c3b;
+  background: #e9eee6;
+}
+.agent-bar #toggle-side:focus-visible {
+  outline: 2px solid #397458;
+  outline-offset: 2px;
+}
+#toggle-side[aria-expanded='false'] .sidebar-arrow {
+  transform: translateX(29px) scaleX(-1);
+}
+.agent-shell.sidebar-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 720px) {
+  .agent-bar #toggle-side {
+    width: 44px;
+    height: 44px;
+  }
+}

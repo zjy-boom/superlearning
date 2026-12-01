@@ -32,60 +32,6 @@
 .hub-inner {
   padding-block: clamp(30px, 5vh, 65px) 22px;
 }
-.hub-heading {
-  display: grid;
-  justify-items: center;
-  gap: 13px;
-  margin-bottom: clamp(24px, 3.7vh, 44px);
-}
-.hub-heading h1 {
-  margin: 0;
-  font:
-    530 clamp(26px, 3vw, 39px) / 1.25 'Inter',
-    'Microsoft YaHei UI',
-    sans-serif;
-  letter-spacing: -0.055em;
-}
-.hub-cap {
-  position: relative;
-  display: block;
-  width: 26px;
-  height: 21px;
-  color: #476e5a;
-}
-.hub-cap:before,
-.hub-cap i,
-.hub-cap:after {
-  content: '';
-  position: absolute;
-  display: block;
-}
-.hub-cap:before {
-  width: 16px;
-  height: 11px;
-  top: 2px;
-  left: 5px;
-  background: #fbfaf7;
-  border: 1.6px solid;
-  transform: rotate(-31deg) skewX(25deg);
-  z-index: 1;
-  border-radius: 2px;
-}
-.hub-cap i {
-  width: 15px;
-  height: 12px;
-  border: 1.6px solid;
-  border-radius: 0 0 55% 45%;
-  left: 6px;
-  top: 7px;
-}
-.hub-cap:after {
-  width: 1.6px;
-  height: 9px;
-  background: currentColor;
-  right: 0;
-  top: 6px;
-}
 .hub-activities {
   display: grid;
   grid-template-columns: 1.75fr repeat(3, 1fr);
@@ -352,8 +298,7 @@
   margin-top: clamp(32px, 5.2vh, 64px);
 }
 .hub-section-head,
-.hub-class-links,
-.hub-home .hub-agreement {
+.hub-class-links {
   display: flex;
   align-items: center;
 }
@@ -496,25 +441,6 @@
 .hub-classroom .workspace-status:empty {
   display: none;
 }
-.hub-home .hub-agreement {
-  gap: 10px;
-  max-width: 100%;
-  border: 0;
-  border-radius: 5px;
-  padding: 4px 0;
-  background: transparent;
-  font-size: 12px;
-  color: #506759;
-  text-align: left;
-}
-.hub-agreement strong {
-  font-weight: 550;
-}
-.hub-agreement small {
-  margin-left: 9px;
-  color: var(--hub-muted);
-  font-size: 12px;
-}
 .hub-compose-area {
   padding: 12px 0 max(19px, env(safe-area-inset-bottom));
   flex: none;
@@ -581,13 +507,6 @@
   .hub-inner {
     width: 100%;
     padding: 27px 18px 14px;
-  }
-  .hub-heading {
-    gap: 10px;
-    margin-bottom: 24px;
-  }
-  .hub-heading h1 {
-    font-size: 26px;
   }
   .hub-activities {
     display: flex;

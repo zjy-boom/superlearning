@@ -50,8 +50,6 @@ export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
     if (active) el(id).setAttribute('aria-current', 'page');
     else el(id).removeAttribute('aria-current');
   }
-  document.body.classList.remove('show-sidebar');
-  el('toggle-side').setAttribute('aria-expanded', 'false');
   document.body.dataset.view = next;
   if (location.hash !== hash)
     history.pushState(null, '', location.pathname + location.search + hash);

@@ -16,11 +16,6 @@ document.querySelectorAll('.study-open').forEach((b) => b.addEventListener('clic
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.openStudy) study();
 });
-el('toggle-side').onclick = () =>
-  el('toggle-side').setAttribute(
-    'aria-expanded',
-    String(document.body.classList.toggle('show-sidebar')),
-  );
 el('list-starter').onclick = () => {
   input.value = '整理成清单：';
   input.focus();
@@ -39,7 +34,7 @@ function newChat(location = null) {
   input.value = '';
   el('ask-error').textContent = '';
   draw();
-  input.focus();
+  if (window.matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
 }
 window.addEventListener('hashchange', () => {
   if (location.hash === '#chat') newChat(history.state?.chatLocation ?? null);
