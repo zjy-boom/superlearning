@@ -1,0 +1,81 @@
+.memory-page {
+  max-width: 740px;
+}
+.memory-list {
+  padding: 0;
+  margin: 24px 0;
+  list-style: none;
+}
+.memory-list li {
+  padding: 18px 0;
+  border-top: 1px solid #dce1d7;
+  overflow-wrap: anywhere;
+}
+.memory-list small,
+.memory-actions span {
+  color: #53685a;
+  font-size: 13px;
+}
+.memory-list p {
+  margin: 6px 0 12px;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.memory-actions,
+.memory-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.memory-list .course-button {
+  padding: 5px 10px;
+}
+.memory-editor {
+  display: grid;
+  gap: 14px;
+  margin: 20px 0;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #d2dbd0;
+  border-radius: 12px;
+  background: #fbfcf9;
+}
+.memory-editor[hidden] {
+  display: none;
+}
+.memory-editor h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.memory-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+.memory-fields .memory-field:last-child {
+  flex: 1 1 140px;
+}
+.memory-editor :is(input, select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #bdcbbd;
+  border-radius: 7px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+}
+.memory-editor textarea {
+  resize: vertical;
+}
+.memory-reference {
+  display: block;
+  width: fit-content;
+  margin-top: 8px;
+  color: #45634f;
+  font-size: 12px;
+  text-underline-offset: 3px;
+}

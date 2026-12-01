@@ -18,6 +18,13 @@
     <link rel="stylesheet" href="/css/notebook-reader.css" />
     <script type="module" src="/js/notebook-hub.js"></script>
     <link rel="stylesheet" href="/css/learning-hub.css" />
+    <link rel="stylesheet" href="/css/heatmap-preview.css" />
+    <link rel="stylesheet" href="/css/course-documents.css" />
+    <link rel="stylesheet" href="/css/memory.css" />
+    <script type="module" src="/js/memory.js"></script>
+    <link rel="stylesheet" href="/css/study-overview.css" />
+    <link rel="stylesheet" href="/css/sidebar-toggle.css" />
+    <script type="module" src="/js/sidebar-toggle.js"></script>
     <script type="module" src="/js/hub-home.js"></script>
     <script type="module" src="/js/projects.js"></script>
     <script type="module" src="/js/agent.js"></script>
@@ -41,6 +48,9 @@
         <button class="nav-action" id="open-time">
           <span aria-hidden="true">▥</span>学习热力图
         </button>
+        <button class="nav-action" id="open-memory">
+          <span aria-hidden="true">▧</span>学习记忆
+        </button>
       </nav>
       <section id="project-sidebar" aria-label="项目"></section>
       <h2>最近对话</h2>
@@ -49,7 +59,30 @@
     </aside>
     <main class="chat-space">
       <header class="agent-bar">
-        <button id="toggle-side" aria-label="切换侧栏" aria-expanded="false">☰</button
+        <button
+          type="button"
+          id="toggle-side"
+          aria-label="收起侧栏"
+          title="收起侧栏"
+          aria-controls="sidebar"
+          aria-expanded="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="21"
+            height="21"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect x="2.75" y="4" width="18.5" height="16" rx="3" />
+            <path d="M9 4v16" />
+            <path class="sidebar-arrow" d="m16 9-3 3 3 3" />
+          </svg></button
         ><strong id="view-title">学习工作台</strong
         ><button id="file-resource" class="file-resource" hidden>收录到项目</button
         ><span id="model-status">正在连接</span>
@@ -57,10 +90,15 @@
       <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title">
         <div class="hub-scroll">
           <div class="hub-inner">
-            <header class="hub-heading">
-              <span class="hub-cap" aria-hidden="true"><i></i></span>
-              <h1 id="hub-title">进阶学习体验</h1>
+            <header class="study-heading">
+              <h1 id="hub-title">今天的自习桌</h1>
+              <time data-study-date></time>
             </header>
+            <div class="study-overview">
+              <section data-study-glance aria-label="学习约定"></section>
+              <section class="heat-preview" data-heat-preview aria-label="近期学习热力图"></section>
+            </div>
+            <h2 class="activity-heading">进阶学习体验</h2>
             <nav class="hub-activities" aria-label="学习活动">
               <button type="button" class="hub-activity" data-hub-action="create">
                 <span class="hub-art hub-art-book" aria-hidden="true">
@@ -92,9 +130,13 @@
             <section class="hub-shelf" aria-labelledby="hub-shelf-title">
               <div class="hub-section-head">
                 <h2 id="hub-shelf-title">我的学习笔记本</h2>
-                <button type="button" class="hub-add" data-hub-action="create">
-                  ＋ 新建笔记本
-                </button>
+                <div class="hub-class-links">
+                  <a class="course-library-link" href="#documents">课件库</a>
+                  <button type="button" data-hub-action="sync">Obsidian 文件夹</button>
+                  <button type="button" class="hub-add" data-hub-action="create">
+                    ＋ 新建笔记本
+                  </button>
+                </div>
               </div>
               <div id="hub-books" aria-live="polite"><p class="hub-wait">正在读取笔记本…</p></div>
             </section>
@@ -109,13 +151,6 @@
               <div id="my-lessons" aria-live="polite">正在读取课堂…</div>
               <p class="workspace-status" id="desk-note" role="status"></p>
             </section>
-            <button type="button" class="hub-agreement study-open">
-              <span
-                ><strong id="home-goal">和同桌约个时间</strong
-                ><small id="home-wake">设置一次主动提醒</small></span
-              >
-              <span aria-hidden="true">↗</span>
-            </button>
             <span id="desk-date" hidden></span>
           </div>
         </div>
@@ -196,10 +231,16 @@
         </div>
       </section>
       <div class="chat-canvas" id="chat-view" hidden>
-        <section class="welcome" id="welcome">
-          <img src="/assets/mark.svg" alt="" />
-          <h1>今天想做什么？</h1>
-        </section>
+        <div class="welcome" id="welcome">
+          <header class="study-heading">
+            <h1>和同桌聊聊</h1>
+            <time data-study-date></time>
+          </header>
+          <div class="study-overview">
+            <section data-study-glance aria-label="学习约定"></section>
+            <section class="heat-preview" data-heat-preview aria-label="近期学习热力图"></section>
+          </div>
+        </div>
         <div id="transcript" role="log" aria-live="polite"></div>
         <form id="ask-form" class="ask-form">
           <textarea
@@ -208,22 +249,89 @@
             maxlength="4000"
             rows="2"
             aria-label="给看山发消息"
-            placeholder="问个问题，或交代一件事…"
+            placeholder="聊聊你正学到哪儿，也可以问我别的事…"
           ></textarea>
           <div id="skill-choice" hidden></div>
+          <div id="chat-attachments" class="course-chips" aria-label="对话附件" hidden></div>
+          <input type="file" id="chat-file" accept=".pdf,.docx,.pptx" multiple hidden />
+          <div id="chat-tool-menu" class="course-tool-menu" hidden>
+            <a href="#documents">选择已上传课件</a>
+            <button type="button" id="pick-skill">选择技能</button>
+            <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
+            <button type="button" id="tool-review-plan">
+              排复习日期 <code>/review-plan</code>
+            </button>
+            <button type="button" id="tool-mcp">查看远端工具 <code>/mcp</code></button>
+          </div>
           <div class="ask-tools">
-            <button type="button" id="pick-skill">技能</button>
+            <button type="button" id="chat-upload" title="上传 PDF、Word 或 PowerPoint 到课件库">
+              上传课件
+            </button>
+            <button
+              type="button"
+              id="chat-tools"
+              aria-expanded="false"
+              aria-controls="chat-tool-menu"
+            >
+              工具
+            </button>
             <button class="study-open" type="button">◷ 学习约定</button
             ><button id="ask-send" type="submit" aria-label="发送消息">↑</button>
           </div>
         </form>
         <div class="quick-prompts" id="quick-prompts">
-          <button id="list-starter">整理成清单</button><button id="word-starter">统计字数</button
-          ><button class="study-open">约个学习时间</button>
+          <button id="list-starter">整理成清单</button><button id="word-starter">统计字数</button>
         </div>
         <p id="ask-error" role="status"></p>
       </div>
       <section id="skills-view" class="desk-scroll" hidden></section>
+      <section id="documents-view" class="desk-scroll" aria-label="课件" hidden></section>
+      <section id="memory-view" class="desk-scroll" aria-labelledby="memory-heading" hidden>
+        <div class="course-page memory-page">
+          <div class="course-heading">
+            <h1 id="memory-heading">学习记忆</h1>
+            <button class="course-primary" type="button" id="add-memory">添加记忆</button>
+          </div>
+          <p class="course-muted">同桌可以在对话和提醒时参考这里的学习偏好和进度。</p>
+          <p id="memory-status" class="course-status" role="status"></p>
+          <form class="memory-editor" id="memory-editor" hidden>
+            <h2 id="memory-editor-heading">添加记忆</h2>
+            <div class="memory-fields">
+              <div class="memory-field">
+                <label for="memory-kind">类型</label>
+                <select id="memory-kind">
+                  <option value="preference">学习偏好</option>
+                  <option value="progress">学习进度</option>
+                </select>
+              </div>
+              <div class="memory-field">
+                <label for="memory-topic" id="memory-topic-label">主题（选填）</label>
+                <input id="memory-topic" maxlength="80" />
+              </div>
+            </div>
+            <div class="memory-field">
+              <label for="memory-text">内容</label>
+              <textarea id="memory-text" maxlength="500" rows="3" required></textarea>
+            </div>
+            <div class="memory-actions">
+              <button class="course-primary" type="submit">保存记忆</button>
+              <button class="course-button" type="button" id="cancel-memory">取消</button>
+            </div>
+          </form>
+          <ul class="memory-list" id="memory-list" aria-label="已保存的学习记忆"></ul>
+        </div>
+      </section>
+      <template id="study-glance-template">
+        <div class="glance-label"><i aria-hidden="true"></i><span>学习约定</span></div>
+        <h2 data-glance-goal>正在读取约定…</h2>
+        <p data-glance-detail></p>
+        <div class="glance-actions">
+          <button type="button">
+            <span data-glance-action>查看约定</span><span aria-hidden="true">→</span>
+          </button>
+          <a data-glance-exercise hidden>回到本节练习</a>
+        </div>
+      </template>
       <section id="notebook-view" class="desk-scroll" aria-label="学习笔记本" hidden></section>
       <section id="hub-view" class="desk-scroll" aria-label="进阶学习活动" hidden></section>
       <section id="projects-view" class="desk-scroll" hidden></section>

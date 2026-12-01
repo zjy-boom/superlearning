@@ -1,4 +1,5 @@
 import { switchView } from './workspace.js';
+import { createHeatPreview } from './heatmap-preview.js';
 const el = (id) => document.getElementById(id);
 const page = el('time-view');
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -14,6 +15,9 @@ let month = selected.slice(0, 7);
 let log;
 let busy = false;
 let clock;
+let lastSync = 0;
+let syncError = false;
+let requestedDay;
 const duration = (ms) => {
   const minutes = Math.floor(ms / 60000);
   if (!minutes) return ms > 0 ? '不足 1 分钟' : '0 分钟';
@@ -21,6 +25,25 @@ const duration = (ms) => {
   return Math.floor(minutes / 60) + ' 小时' + (minutes % 60 ? ' ' + (minutes % 60) + ' 分钟' : '');
 };
 const total = (date) => (log.timedMs[date] || 0) + (log.manualMinutes[date] || 0) * 60000;
+const level = (ms) =>
+  ms === 0 ? 0 : ms < 30 * 60000 ? 1 : ms < 60 * 60000 ? 2 : ms < 120 * 60000 ? 3 : 4;
+const previewRoots = [...document.querySelectorAll('[data-heat-preview]')];
+const previews = previewRoots.map((root) =>
+  createHeatPreview(root, {
+    duration,
+    level,
+    open(date) {
+      requestedDay = date;
+      switchView('time');
+      (date ? el('heat-days').querySelector('[aria-pressed="true"]') : el('toggle-time'))?.focus();
+    },
+    retry: () => sync(),
+  }),
+);
+function updatePreviews() {
+  const date = today();
+  previews.forEach((render) => render(log, date, syncError));
+}
 function tick() {
   el('clock-readout').textContent = log?.active
     ? '计时中 · ' + duration(Math.max(0, Date.now() - log.active.at))
@@ -51,8 +74,7 @@ function draw() {
     b.type = 'button';
     b.textContent = n;
     b.disabled = date > today() || busy;
-    b.dataset.level =
-      ms === 0 ? 0 : ms < 30 * 60000 ? 1 : ms < 60 * 60000 ? 2 : ms < 120 * 60000 ? 3 : 4;
+    b.dataset.level = level(ms);
     b.setAttribute('aria-pressed', String(date === selected));
     b.title = date + ' · ' + duration(ms);
     b.setAttribute('aria-label', b.title);
@@ -112,6 +134,8 @@ async function sync(body) {
       throw new Error(data.error || '读取失败。');
     }
     log = data;
+    lastSync = Date.now();
+    syncError = false;
     if (body)
       el('time-note').textContent =
         body.kind === 'start'
@@ -120,25 +144,46 @@ async function sync(body) {
             ? '已放弃本次计时。'
             : '已保存。';
   } catch (err) {
+    syncError = true;
     el('time-note').textContent = err.message || '连接失败。';
   } finally {
     busy = false;
     page.querySelectorAll('button,input').forEach((b) => (b.disabled = !log));
     draw();
+    updatePreviews();
   }
 }
 el('open-time').onclick = () => switchView('time');
 function onView(view) {
   clearInterval(clock);
   el('discard-check').hidden = true;
+  if (previews.length && (view === 'desk' || view === 'chat')) {
+    // The chat switches views before its transcript hides the empty state.
+    queueMicrotask(() => {
+      if (
+        document.body.dataset.view !== view ||
+        !previewRoots.some((root) => !root.closest('[hidden]'))
+      )
+        return;
+      updatePreviews();
+      if (Date.now() - lastSync > 15000) sync();
+    });
+  }
   if (view !== 'time') return;
-  selected = today();
+  selected = requestedDay || today();
+  requestedDay = undefined;
   month = selected.slice(0, 7);
-  sync();
+  if (!log || syncError || Date.now() - lastSync > 15000) sync();
+  draw();
   clock = setInterval(tick, 1000);
 }
 document.addEventListener('kanshan:view-changed', (e) => onView(e.detail.view));
 if (!page.hidden) onView('time');
+else if (document.body.dataset.view) onView(document.body.dataset.view);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && previews.length && ['desk', 'chat'].includes(document.body.dataset.view))
+    onView(document.body.dataset.view);
+});
 el('prev-month').onclick = () => move(-1);
 el('next-month').onclick = () => move(1);
 el('manual-time').onsubmit = (e) => {

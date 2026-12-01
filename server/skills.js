@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { modelConfigured } from './coach.js';
 import { answerQuestion } from './assistant.js';
+import { memoryCommand } from './memory-chat.js';
+import { runToolTurn } from './tool-harness.js';
 
 const assets = new URL('./vendor/skill-library/', import.meta.url);
 const read = (file) => readFileSync(new URL(file, assets), 'utf8');
@@ -186,7 +188,19 @@ function instructionsFor(skill, text) {
   return skill.body;
 }
 
-export async function chatAnswer({ text, history, skillId, state, env }) {
+export async function chatAnswer({
+  text,
+  history,
+  skillId,
+  state,
+  env,
+  documents,
+  documentIds,
+  memory,
+  requestId,
+  sourceChatId,
+  pauseForThisWake,
+}) {
   const catalog = allSkills(state.skillLibrary ?? freshLibrary());
   const [command] = text.split(/\s/, 1);
   const legacy = /^(?:请|帮我)?(统计字数|整理成清单|提取首句)[：:\n]\s*([\s\S]+)$/.exec(text);
@@ -196,7 +210,14 @@ export async function chatAnswer({ text, history, skillId, state, env }) {
       : catalog.find((s) => s.command === command) || builtins.find((s) => s.name === legacy?.[1]);
   if (!skill) {
     if (skillId != null) throw fail(404, '技能不存在。');
-    return { role: 'assistant', text: await answerQuestion(text, history, env) };
+    const managed = await memoryCommand({
+      text,
+      memory,
+      requestId,
+      sourceChatId,
+      pauseForThisWake,
+    });
+    return managed ?? runToolTurn({ input: text, history, env, documents, documentIds, memory });
   }
   if (!skill.available) throw fail(409, '这个技能需要本机开发工具。');
   if (skill.requiresModel && !modelConfigured(env)) throw fail(409, '此技能需要连接模型后调用。');
@@ -208,12 +229,16 @@ export async function chatAnswer({ text, history, skillId, state, env }) {
         : text;
   let result;
   if (skill.requiresModel) {
-    result = await answerQuestion(
-      body || '请开始这项技能。',
+    const reply = await runToolTurn({
+      input: body || '请开始这项技能。',
       history,
       env,
-      instructionsFor(skill, body),
-    );
+      skillInstructions: instructionsFor(skill, body),
+      documents,
+      documentIds,
+      memory,
+    });
+    return { ...reply, skillCalls: [{ id: skill.id, name: skill.name, source: skill.source }] };
   } else if (skill.id === 'hs') {
     const routes = [
       [/面试|拷打|追问|复练/, 'hs-grill'],

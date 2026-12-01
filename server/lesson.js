@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { placeItem } from './projects.js';
 import { modelConfigured } from './coach.js';
 import { explain, teach } from './lesson-model.js';
+import { createLessonMemory } from './lesson-memory.js';
 import { readingNote, readingPassages, sampleSegment, sampleTopic } from './lesson-reading.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -20,7 +21,7 @@ function lookup(state, id) {
   return found;
 }
 
-async function segmentFor(lesson, env) {
+async function segmentFor(lesson, env, memory) {
   const position = lesson.segments.length;
   if (lesson.kind === 'demo') return sampleSegment(position);
   const passages = readingPassages(lesson.source);
@@ -34,24 +35,36 @@ async function segmentFor(lesson, env) {
     };
   if (!modelConfigured(env)) throw fail(503, '主讲暂未连接模型，你仍可阅读已保存的讲义。');
   // Tutor messages and selected terms never enter the teacher's prompt.
+  const history = lesson.segments.filter(memory.usable);
+  const last = lesson.segments.at(-1);
+  const { facts, attribution } = memory.prompt(lesson.title, history);
   const result = await teach(env, {
+    ...facts,
     topic: lesson.title,
     passage,
     number: position + 1,
-    previousHeadings: lesson.segments.map((s) => s.title),
-    lastSegment: lesson.segments.at(-1)?.text,
+    previousHeadings: history.map((s) => s.title),
+    lastSegment: memory.usable(last) ? last?.text : undefined,
     scope: passage ? '这一段只解释当前原文。' : '把主题控制在至多六个小节内，讲清目标即可结束。',
   });
   if (passages.length) result.done = position + 1 >= passages.length;
   else if (position >= 5) result.done = true;
-  return result;
+  return { ...result, ...attribution };
 }
 function append(lesson, { done, ...segment }) {
   lesson.segments.push({ id: randomUUID(), ...segment });
   lesson.complete = done;
 }
 
-export function createLessonService({ read, update, env = {}, now = Date.now }) {
+export function createLessonService({
+  read,
+  update,
+  env = {},
+  now = Date.now,
+  memoryContext,
+  memoryIsCurrent,
+}) {
+  const memory = createLessonMemory({ memoryContext, memoryIsCurrent });
   const pending = new Map();
   const locked = new Set();
   // Do model I/O outside the shared workspace update queue so reminders and
@@ -148,8 +161,10 @@ export function createLessonService({ read, update, env = {}, now = Date.now }) 
           complete: false,
           finishedAt: null,
         };
-        append(lesson, await segmentFor(lesson, env));
+        const first = await segmentFor(lesson, env, memory);
         return (state) => {
+          memory.check(first.memoryRefs);
+          append(lesson, first);
           state.lessons ||= [];
           if (input.location !== undefined) placeItem(state, 'lesson', lesson.id, input.location);
           state.lessons.unshift(lesson);
@@ -175,8 +190,9 @@ export function createLessonService({ read, update, env = {}, now = Date.now }) 
         if (lesson.segments.at(-1)?.id !== input.afterSegmentId)
           throw fail(409, '这堂课已前进，请刷新阅读位置。');
         if (lesson.complete) throw fail(409, '本课已读完。');
-        const piece = await segmentFor(lesson, env);
+        const piece = await segmentFor(lesson, env, memory);
         return (state) => {
+          memory.check(piece.memoryRefs);
           const latest = lookup(state, lesson.id);
           append(latest, piece);
           return latest;
@@ -204,16 +220,37 @@ export function createLessonService({ read, update, env = {}, now = Date.now }) 
         if (!branch && lesson.branches.length >= 60)
           throw fail(409, '这堂课的提问位置已达到上限。');
         if ((branch?.messages.length || 0) >= 40) throw fail(409, '这个问题的追问已达到上限。');
-        const reply = modelConfigured(env)
-          ? await explain(env, {
-              topic: lesson.title,
-              segment: segment.text,
-              quote,
-              question,
-              history: branch?.messages.slice(-6).map(({ role, text }) => ({ role, text })) || [],
-            })
-          : readingNote(segment, quote, index, question, branch?.messages);
+        const fullSegment = memory.usable(segment);
+        const history = (branch?.messages || [])
+          .slice(-6)
+          .filter((msg, i, messages) => memory.usable(msg.role === 'user' ? messages[i + 1] : msg));
+        let reply;
+        if (modelConfigured(env)) {
+          const { facts, attribution } = memory.prompt(
+            lesson.title,
+            fullSegment ? [segment, ...history] : history,
+          );
+          const answer = await explain(env, {
+            ...facts,
+            topic: lesson.title,
+            ...(fullSegment ? { segment: segment.text } : {}),
+            quote,
+            question,
+            history: history.map(({ role, text }) => ({ role, text })),
+          });
+          reply = { ...answer, ...attribution };
+        } else {
+          reply = readingNote(
+            fullSegment ? segment : { ...segment, text: quote },
+            quote,
+            index,
+            question,
+            history,
+          );
+          if (fullSegment && segment.memoryRefs?.length) reply.memoryRefs = segment.memoryRefs;
+        }
         return (state) => {
+          memory.check(reply.memoryRefs);
           const latest = lookup(state, lesson.id);
           let target = branch && latest.branches.find((b) => b.id === branch.id);
           if (!target) {

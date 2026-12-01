@@ -4,7 +4,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification('看山同桌', {
       body: data.body || '到约定的学习时间了。',
       icon: '/assets/kanshan.png',
-      data: { exercise: data.exercise },
+      data: { exercise: data.exercise, source: data.source },
     }),
   );
 });
@@ -15,6 +15,7 @@ self.addEventListener('notificationclick', (event) => {
     (async () => {
       const url = new URL('/companion.html', self.location.origin);
       const exercise = event.notification.data?.exercise;
+      const source = event.notification.data?.source;
       const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
       url.hash =
         exercise && uuid.test(exercise.notebookId) && uuid.test(exercise.sectionId)
@@ -23,7 +24,12 @@ self.addEventListener('notificationclick', (event) => {
               section: exercise.sectionId,
               mode: 'quiz',
             }).toString()
-          : 'study';
+          : source &&
+              /^[a-f0-9]{64}$/.test(source.documentId) &&
+              Number.isSafeInteger(source.index) &&
+              source.index > 0
+            ? new URLSearchParams({ document: source.documentId, unit: source.index }).toString()
+            : 'study';
       const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const openDesk = pages.find((page) => {
         const current = new URL(page.url);

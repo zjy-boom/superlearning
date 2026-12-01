@@ -1,5 +1,6 @@
 import { showPhoneSettings } from './phone.js';
 import { switchView } from './workspace.js';
+import { documentHash } from './course-documents.js';
 const byId = (id) => document.getElementById(id);
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const fullTime = new Intl.DateTimeFormat('zh-CN', {
@@ -22,6 +23,103 @@ const statuses = {
   closed: '本次约定已结束',
   quiet: '同桌已收住提醒',
 };
+const glanceCards = [...document.querySelectorAll('[data-study-glance]')];
+for (const card of glanceCards) {
+  card.append(byId('study-glance-template').content.cloneNode(true));
+  card.querySelector('button').addEventListener('click', () => {
+    switchView('study');
+    if (card.dataset.stage === 'invited') byId('reply-text').focus();
+    else if (card.dataset.stage === 'empty') byId('goal').focus();
+  });
+}
+const studyDates = document.querySelectorAll('[data-study-date]');
+const dayLabel = new Intl.DateTimeFormat('zh-CN', {
+  month: 'long',
+  day: 'numeric',
+  weekday: 'long',
+});
+function updateStudyDate() {
+  const date = new Date();
+  for (const field of studyDates) {
+    const label = dayLabel.format(date);
+    if (field.textContent !== label) {
+      field.textContent = label;
+      field.dateTime = [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+      ].join('-');
+    }
+  }
+}
+updateStudyDate();
+function showGlance(stage, label, goal, detail, action, exercise, source) {
+  for (const card of glanceCards) {
+    card.dataset.stage = stage;
+    const values = [
+      ['.glance-label span', label],
+      ['[data-glance-goal]', goal],
+      ['[data-glance-detail]', detail],
+      ['[data-glance-action]', action],
+    ];
+    for (const [selector, text] of values) {
+      const field = card.querySelector(selector);
+      if (field.textContent !== text) field.textContent = text;
+    }
+    const practice = card.querySelector('[data-glance-exercise]');
+    practice.hidden = !exercise && !source;
+    if (exercise || source) {
+      const href = source
+        ? documentHash(source.documentId, source.index)
+        : '#' +
+          new URLSearchParams({
+            notebook: exercise.notebookId,
+            section: exercise.sectionId,
+            mode: 'quiz',
+          });
+      if (practice.getAttribute('href') !== href) practice.setAttribute('href', href);
+      practice.textContent = source ? '回到课件原文' : '回到本节练习';
+    } else practice.removeAttribute('href');
+  }
+}
+
+function renderGlance(agreement, state, channelName) {
+  if (!agreement || agreement.status === 'closed') {
+    showGlance(
+      'empty',
+      '学习约定',
+      '下次想学哪件事？',
+      '和同桌约个时间。到点时，同桌会参考最近的进展，决定要不要提醒你。',
+      '约个学习时间',
+    );
+    return;
+  }
+  const stage = agreement.status;
+  const lastMessage = (role) => state.messages?.findLast((item) => item.role === role)?.text;
+  const quietReason = stage === 'quiet' ? state.events?.at(-1)?.label : '';
+  const details = {
+    scheduled: formatTime(agreement.wakeAt) + ' · ' + channelName,
+    invited: stage === 'invited' && (lastMessage('companion') || '同桌的学习邀请已经到了。'),
+    paused: '同桌已暂停联系。准备好时，可以在约定里重新选时间。',
+    quiet: quietReason || '这一轮已结束。想继续学的话，可以和同桌再约一个时间。',
+    engaged:
+      stage === 'engaged' &&
+      (lastMessage('student')
+        ? '上次你说「' + lastMessage('student') + '」'
+        : '同桌已经收到你的回复，可以从上次停下的地方继续。'),
+  };
+  showGlance(
+    stage,
+    { scheduled: '下一次学习约定', invited: '同桌的学习邀请', quiet: '本轮提醒已结束' }[stage] ||
+      statuses[stage] ||
+      '学习约定',
+    agreement.goal,
+    details[stage] || '',
+    stage === 'invited' ? '回复同桌' : stage === 'paused' ? '调整约定' : '查看约定',
+    agreement.exercise,
+    agreement.source,
+  );
+}
 
 function textNode(tag, content) {
   const node = document.createElement(tag);
@@ -80,11 +178,12 @@ function detachExercise() {
   exerciseHint.hidden = true;
 }
 byId('goal').addEventListener('input', () => {
-  if (exerciseDraft && byId('goal').value.trim() !== exerciseDraft.goal) detachExercise();
+  if (exerciseDraft?.source) exerciseDraft.goal = byId('goal').value.trim();
+  else if (exerciseDraft && byId('goal').value.trim() !== exerciseDraft.goal) detachExercise();
 });
 
-document.addEventListener('kanshan:remind-section', async ({ detail }) => {
-  if (!detail?.notebookId || !detail.sectionId) return;
+async function prepareStudyReview(detail, source) {
+  if (!source && (!detail?.notebookId || !detail.sectionId)) return;
   const intent = ++exerciseIntent;
   switchView('study');
   try {
@@ -100,13 +199,21 @@ document.addEventListener('kanshan:remind-section', async ({ detail }) => {
       );
       return;
     }
-    const goal = ('练习「' + detail.title + '」').slice(0, 200);
-    const material = String(detail.body || '').slice(0, 20000);
-    exerciseDraft = { notebookId: detail.notebookId, sectionId: detail.sectionId, goal, material };
+    const goal = (
+      source ? '复习「' + detail.name + '」' + detail.label : '练习「' + detail.title + '」'
+    ).slice(0, 200);
+    const material = source ? '' : String(detail.body || '').slice(0, 20000);
+    exerciseDraft = source
+      ? { source, goal, material }
+      : { notebookId: detail.notebookId, sectionId: detail.sectionId, goal, material };
     byId('goal').value = goal;
     byId('material').value = material;
     byId('wake').value = localInputValue(Date.now() + 30 * 60_000);
-    exerciseHint.replaceChildren(document.createTextNode('手机通知将打开本节小测。 '));
+    exerciseHint.replaceChildren(
+      document.createTextNode(
+        source ? '已关联课件原文 · ' + detail.label + ' ' : '手机通知将打开本节小测。 ',
+      ),
+    );
     const clear = textNode('button', '解除关联');
     clear.type = 'button';
     clear.className = 'plain';
@@ -119,10 +226,18 @@ document.addEventListener('kanshan:remind-section', async ({ detail }) => {
     if (intent === exerciseIntent && document.body.dataset.view === 'study')
       notice(error.message, 'action');
   }
-});
+}
+document.addEventListener('kanshan:remind-section', ({ detail }) => prepareStudyReview(detail));
+document.addEventListener('kanshan:remind-source', ({ detail }) =>
+  prepareStudyReview(detail, { documentId: detail.documentId, index: detail.index }),
+);
 
 byId('study-to-course').onclick = () => {
   if (!latestAgreement) return;
+  if (latestAgreement.source) {
+    location.hash = documentHash(latestAgreement.source.documentId, latestAgreement.source.index);
+    return;
+  }
   if (latestAgreement.exercise) {
     const { notebookId, sectionId } = latestAgreement.exercise;
     document.dispatchEvent(
@@ -248,7 +363,7 @@ function render(state) {
     ? '已绑定设备的系统通知'
     : telegram
       ? 'Telegram 私聊和本页'
-      : '仅在本页';
+      : '网页收件箱';
   document.body.dataset.stage = active ? 'active' : 'setup';
   for (const id of ['inbox-panel', 'draft-panel', 'journal-panel']) {
     const panel = byId(id);
@@ -269,21 +384,19 @@ function render(state) {
     : telegram
       ? '后台在线时会向绑定的私聊发送邀请，你可以直接回复。'
       : '这次提醒只会留在网页里。';
-  byId('home-goal').textContent = active ? agreement.goal : '和同桌约个时间';
-  byId('home-wake').textContent = active
-    ? agreement.status === 'scheduled'
-      ? formatTime(agreement.wakeAt) + ' · 学习约定'
-      : statuses[agreement.status]
-    : '设置一次主动提醒';
+  updateStudyDate();
+  renderGlance(agreement, state, channelName);
   createForm.hidden = active;
   byId('current').hidden = !active;
   byId('agreement-title').textContent = active ? '这次的学习约定' : '约个学习时间';
   byId('reply-text').disabled = !active;
   replyForm.querySelector('button').disabled = !active;
   if (active) {
-    byId('study-to-course').textContent = agreement.exercise
-      ? '回到本节练习 →'
-      : '把这个目标带进课堂 →';
+    byId('study-to-course').textContent = agreement.source
+      ? '回到课件原文 →'
+      : agreement.exercise
+        ? '回到本节练习 →'
+        : '把这个目标带进课堂 →';
     byId('current-goal').textContent = agreement.goal;
     byId('current-time').textContent = formatTime(agreement.wakeAt, fullTime) + '（本地时间）';
     byId('current-channel').textContent = channelName;
@@ -335,7 +448,16 @@ async function refresh() {
     render(state);
     if (noticeType === 'connection') notice();
   } catch {
-    if (generation === currentGeneration) notice('暂时连不上工作台，正在重新连接。', 'connection');
+    if (generation === currentGeneration) {
+      notice('暂时连不上工作台，正在重新连接。', 'connection');
+      showGlance(
+        'offline',
+        '学习约定',
+        '暂时读不到约定',
+        '连接恢复后，这里会显示最新安排。',
+        '打开学习约定',
+      );
+    }
   } finally {
     refreshing = false;
   }
@@ -405,7 +527,14 @@ createForm.addEventListener('submit', async (event) => {
     {
       goal,
       ...(exerciseDraft?.goal === goal
-        ? { exercise: { notebookId: exerciseDraft.notebookId, sectionId: exerciseDraft.sectionId } }
+        ? exerciseDraft.source
+          ? { source: exerciseDraft.source }
+          : {
+              exercise: {
+                notebookId: exerciseDraft.notebookId,
+                sectionId: exerciseDraft.sectionId,
+              },
+            }
         : {}),
       material: byId('material').value.trim(),
       timeZone: zone,

@@ -6,6 +6,7 @@ import { modelConfigured, reply } from './coach.js';
 import { openStudyHost } from './study-host.js';
 import { createTelegramChannel } from './study-telegram.js';
 import { openReview } from './review.js';
+import { maxDocumentBytes } from './course-documents.js';
 
 const publicRoot = fileURLToPath(new URL('../public/', import.meta.url));
 const types = {
@@ -15,6 +16,7 @@ const types = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json',
+  '.zip': 'application/zip',
 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const send = (res, status, data) => {
@@ -61,8 +63,16 @@ async function readContext(req) {
   };
 }
 
+function requireLocalWorkspace(req) {
+  const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+  const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
+  if (!loopback || !localHost || req.headers.forwarded || req.headers['x-forwarded-for'])
+    throw fail(403, '此学习桌仅供本机或私有 SSH 转发使用。');
+}
+
 export function createServer(env = process.env, personalHost = null, review = null) {
   let active = 0;
+  let uploads = 0;
   let modelCalls = [];
   return http.createServer(async (req, res) => {
     try {
@@ -75,8 +85,25 @@ export function createServer(env = process.env, personalHost = null, review = nu
       let pathname = new URL(req.url, 'http://localhost').pathname;
       if (pathname === '/healthz' && req.method === 'GET') return send(res, 200, { ready: true });
       let companion = personalHost;
+      if (review && req.headers.host !== review.origin.host) throw fail(403, '体验地址不匹配。');
+      if (pathname === '/api/obsidian/pair' || pathname === '/api/obsidian/sync') {
+        if (!review) requireLocalWorkspace(req);
+        const pairing = pathname.endsWith('/pair');
+        if (req.method !== 'POST' && (pairing || req.method !== 'GET'))
+          throw fail(405, '请求方法无效。');
+        const payload = pairing ? await readJson(req, 2048) : null;
+        const credential = pairing
+          ? payload.code
+          : /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1];
+        const store = review ? review.obsidianFor(credential) : personalHost?.obsidian;
+        if (!store || !store.owns(credential))
+          throw fail(401, '文件夹连接无效，请在看山重新配对。');
+        if (pairing) return send(res, 200, store.pair(payload));
+        const cursor = store.cursor(credential);
+        if (req.method === 'GET') return send(res, 200, cursor);
+        return send(res, 200, store.sync(credential, await readJson(req, 800 * 1024)));
+      }
       if (review) {
-        if (req.headers.host !== review.origin.host) throw fail(403, '体验地址不匹配。');
         if (req.method === 'POST' && req.headers.origin !== review.origin.origin)
           throw fail(403, '请从评委体验页提交。');
         const session = review.session(req.headers.cookie);
@@ -114,18 +141,80 @@ export function createServer(env = process.env, personalHost = null, review = nu
           throw fail(404, '请使用评委学习桌。');
       }
       if (pathname.startsWith('/api/companion/')) {
-        const localAddress = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
-          req.socket.remoteAddress,
-        );
-        const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
-        if (
-          !review &&
-          (!localAddress || !localHost || req.headers.forwarded || req.headers['x-forwarded-for'])
-        )
-          throw fail(403, '此学习桌仅供本机或私有 SSH 转发使用。');
+        if (!review) requireLocalWorkspace(req);
         if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
           throw fail(403, '请求来源无效。');
         if (!companion) throw fail(503, '督学工作区尚未启动。');
+        if (pathname === '/api/companion/documents') {
+          const query = new URL(req.url, 'http://localhost').searchParams;
+          const docs = companion.documents;
+          const id = query.get('id');
+          if (req.method === 'DELETE') {
+            if (!req.headers.origin || (review && req.headers.origin !== review.origin.origin))
+              throw fail(403, '请从当前工作区删除课件。');
+            return send(res, 200, await companion.removeDocument(id));
+          }
+          if (req.method === 'GET') {
+            if (!id) return send(res, 200, { documents: docs.list() });
+            if (query.get('download') === '1') {
+              const { name, bytes } = docs.download(id);
+              res.writeHead(200, {
+                'Cache-Control': 'no-store',
+                'Content-Type': 'application/octet-stream',
+                'Content-Disposition':
+                  "attachment; filename*=UTF-8''" +
+                  encodeURIComponent(name).replace(
+                    /['()*]/g,
+                    (ch) => '%' + ch.charCodeAt(0).toString(16),
+                  ),
+              });
+              return res.end(bytes);
+            }
+            return send(
+              res,
+              200,
+              query.has('unit') ? docs.read(id, Number(query.get('unit'))) : docs.get(id),
+            );
+          }
+          if (req.method !== 'POST') throw fail(405, '请求方法无效。');
+          if (
+            ![
+              'application/octet-stream',
+              'application/pdf',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            ].includes(req.headers['content-type']?.split(';')[0])
+          )
+            throw fail(415, '请直接上传 PDF、DOCX 或 PPTX 文件。');
+          if (Number(req.headers['content-length']) > maxDocumentBytes)
+            throw fail(413, '课件不能超过 10 MiB。');
+          if (uploads >= 2) throw fail(429, '正在解析其他课件，请稍后重试。');
+          uploads++;
+          try {
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of req) {
+              size += chunk.length;
+              if (size > maxDocumentBytes) throw fail(413, '课件不能超过 10 MiB。');
+              chunks.push(chunk);
+            }
+            return send(res, 201, await docs.add(query.get('name'), Buffer.concat(chunks, size)));
+          } finally {
+            uploads--;
+          }
+        }
+        if (pathname === '/api/companion/obsidian' && req.method === 'GET') {
+          const relativePath = new URL(req.url, 'http://localhost').searchParams.get('path');
+          return send(
+            res,
+            200,
+            relativePath === null
+              ? companion.obsidian.status()
+              : companion.obsidian.read(relativePath),
+          );
+        }
+        if (pathname === '/api/companion/memory' && req.method === 'GET')
+          return send(res, 200, { items: companion.memory.list() });
         if (pathname === '/api/companion/projects' && req.method === 'GET')
           return send(res, 200, companion.projects());
         if (pathname === '/api/companion/notebooks' && req.method === 'GET') {
@@ -154,6 +243,22 @@ export function createServer(env = process.env, personalHost = null, review = nu
           pathname === '/api/companion/notebooks' ? 384 * 1024 : 96 * 1024,
         );
         switch (pathname) {
+          case '/api/companion/memory': {
+            const { action, id, revision, text, kind, topic, requestId } = data;
+            companion.memory.apply({
+              action,
+              id,
+              revision,
+              text,
+              kind,
+              topic,
+              requestId,
+              source: 'manual',
+            });
+            return send(res, 200, { items: companion.memory.list() });
+          }
+          case '/api/companion/obsidian':
+            return send(res, 200, companion.obsidian.manage(data));
           case '/api/companion/notebooks/coach':
             return send(res, 200, await companion.coachNotebook(data));
           case '/api/companion/notebooks':
@@ -217,7 +322,9 @@ export function createServer(env = process.env, personalHost = null, review = nu
       if (req.method !== 'GET' && req.method !== 'HEAD') throw fail(405, '请求方法无效。');
       const name =
         pathname === '/' ? (personalHost ? 'companion.html' : 'index.html') : pathname.slice(1);
+      const pluginDownload = name === 'downloads/kanshan-folder-sync.zip';
       if (
+        !pluginDownload &&
         !/^(index\.html|companion\.html|review\.html|study-sw\.js|study\.webmanifest|style\.css|css\/[a-z-]+\.css|js\/[a-z-]+\.js|assets\/[a-z-]+\.(png|svg))$/.test(
           name,
         )
@@ -226,8 +333,12 @@ export function createServer(env = process.env, personalHost = null, review = nu
       const file = await readFile(path.join(publicRoot, name));
       res.writeHead(200, {
         'Cache-Control': 'no-cache',
+        ...(pluginDownload
+          ? { 'Content-Disposition': 'attachment; filename="kanshan-folder-sync.zip"' }
+          : {}),
         'Content-Type':
-          types[path.extname(name)] + (name.endsWith('.png') ? '' : '; charset=utf-8'),
+          types[path.extname(name)] +
+          (name.endsWith('.png') || pluginDownload ? '' : '; charset=utf-8'),
       });
       res.end(req.method === 'HEAD' ? undefined : file);
     } catch (error) {
