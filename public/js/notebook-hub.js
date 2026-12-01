@@ -100,7 +100,8 @@ function showImport(query) {
       : '从自己的课程材料开始，先挑出这次想学的章节。',
   );
   const form = element('form', null, 'nh-form');
-  form.innerHTML = `<label class="nh-upload"><strong>从 Obsidian 导入</strong><span>选择一篇 Markdown 笔记</span><input id="nb-file" type="file" accept=".md,.markdown,text/markdown,text/plain"></label>
+  form.innerHTML = `<label class="nh-upload"><strong>从 Obsidian 导入</strong><span>选择本机仓库里的一篇 .md 笔记</span><input id="nb-file" type="file" aria-describedby="nb-local-hint" accept=".md,.markdown,text/markdown,text/plain"></label>
+  <p class="nh-help" id="nb-local-hint">选文件或粘贴后，正文先留在这台设备上供你预览。看山无法浏览你的 Obsidian 仓库。</p>
   <label for="nb-source">或粘贴大纲、讲义</label>
   <textarea id="nb-source" rows="5" placeholder="## 第一章&#10;粘贴这一章的内容…" maxlength="200000"></textarea>
   <div class="nh-actions"><button type="button" class="nh-button" id="nb-preview">预览章节</button><button type="button" class="nh-link" id="nb-example">用示例试试</button></div>
@@ -108,8 +109,9 @@ function showImport(query) {
     <label for="nb-title">笔记本名称</label><input id="nb-title" maxlength="120" required>
     <div class="nh-field-head"><strong>导入章节</strong><small id="nb-selected"></small></div><div id="nb-sections" class="nh-sections"></div>
     <label for="nb-folder">收录位置</label><select id="nb-folder"><option value="">未归档</option></select>
-    <details class="nh-details"><summary>关联 Obsidian 原笔记（可选）</summary><label for="nb-uri">在 Obsidian 复制当前笔记的 URL，粘贴在这里</label><input id="nb-uri" type="text" placeholder="obsidian://open?vault=…&amp;file=…" maxlength="2000"></details>
-    <button type="submit" id="nb-create" class="nh-primary">创建并开始学习 →</button>
+    <details class="nh-details"><summary>关联 Obsidian 原笔记（可选）</summary><label for="nb-uri">在 Obsidian 复制当前笔记的 URL，粘贴在这里</label><input id="nb-uri" type="text" aria-describedby="nb-uri-hint" placeholder="obsidian://open?vault=…&amp;file=…" maxlength="2000"><p class="nh-help" id="nb-uri-hint">链接会随笔记本保存，可能包含库名和文件路径。你可以在装有对应仓库的设备上用它打开原文。</p></details>
+    <button type="submit" id="nb-create" class="nh-primary" aria-describedby="nb-save-hint">上传所选章节并创建笔记本</button>
+    <p class="nh-help" id="nb-save-hint">看山会把勾选的章节保存到你的云端工作区。以后改了原文，可以在笔记本里点「导入新版笔记」。</p>
   </div><p class="nh-note" role="status" id="nb-note"></p>`;
   root.append(form);
   const get = (id) => form.querySelector('#nb-' + id);
@@ -237,7 +239,7 @@ function showImport(query) {
     : Promise.resolve();
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || get('confirm').hidden) return;
     const active = sections
       .filter((s) => s.on)
       .map((s) => ({ title: s.title.trim(), text: s.text, sourceHeading: s.sourceHeading }));
