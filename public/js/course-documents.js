@@ -73,14 +73,16 @@ export function appendToolsAndSources(parent, message) {
     parent.append(trace);
   }
   if (message.sources?.length) {
+    const disclosure = node('details', '', 'course-source-list');
+    disclosure.append(node('summary', '查阅原文 · ' + message.sources.length + ' 处'));
     const refs = node('div', '', 'course-refs');
-    refs.append(node('strong', '查阅原文'));
     for (const source of message.sources) {
       refs.append(
         link(source.name + ' · ' + source.label, documentHash(source.documentId, source.index)),
       );
     }
-    parent.append(refs);
+    disclosure.append(refs);
+    parent.append(disclosure);
   }
 }
 

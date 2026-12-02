@@ -66,12 +66,14 @@ export async function openCourseDocuments({ dir, now = Date.now }) {
         db.prepare('SELECT ' + summary + ' FROM documents ORDER BY createdAt DESC,id').all(),
       ),
     stat: (id) => access((db) => stat(db, id)),
-    get: (id) =>
+    get: (id, { includeText = false } = {}) =>
       access((db) => {
         const document = stat(db, id);
         const units = db
           .prepare(
-            "SELECT idx AS [index], label, text != '' AS hasText FROM units WHERE documentId=? ORDER BY idx",
+            "SELECT idx AS [index], label, text != '' AS hasText" +
+              (includeText ? ',text' : '') +
+              ' FROM units WHERE documentId=? ORDER BY idx',
           )
           .all(id)
           .map((u) => ({ ...u, hasText: Boolean(u.hasText) }));

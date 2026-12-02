@@ -2,31 +2,60 @@ import { switchView } from './workspace.js';
 import { selectedSkillId, clearSkill, appendSkillTrace } from './skill-library.js';
 import { makeResourceDraggable } from './project-drag.js';
 import { appendToolsAndSources, documentHash, uploadCourseFile } from './course-documents.js';
+import {
+  pendingReply,
+  phaseLabel,
+  revealReply,
+  sendChat,
+  thinkingDetails,
+} from './chat-feedback.js';
+import { renderMarkdown } from './chat-markdown.js';
 const el = (id) => document.getElementById(id);
 let chatLocation = location.hash === '#chat' ? (history.state?.chatLocation ?? null) : null;
 let chatGeneration = 0;
 let loadingThreads;
 const input = el('ask');
+const thinkingToggle = el('chat-thinking');
+const thinkingKey = 'kanshan.chat.deepThinking';
+let deepThinking = false;
+try {
+  deepThinking = localStorage.getItem(thinkingKey) === '1';
+} catch {
+  // The mode still works when device storage is unavailable.
+}
+thinkingToggle.setAttribute('aria-pressed', String(deepThinking));
+thinkingToggle.onclick = () => {
+  deepThinking = !deepThinking;
+  thinkingToggle.setAttribute('aria-pressed', String(deepThinking));
+  try {
+    localStorage.setItem(thinkingKey, deepThinking ? '1' : '0');
+  } catch {
+    // Keep the preference for this page.
+  }
+};
 let threads = [];
 let selected = null;
 let busy = false;
-let lastSubmission = null;
+let draftKey = crypto.randomUUID();
+const pendingTurns = new Map();
 let attachments = [];
-let attachmentChange = 0;
-let acknowledgedChange = 0;
+let contextFiles = [];
+let contextEdited = false;
 const deletedDocuments = new Set();
 document.addEventListener('kanshan:deleted-document', ({ detail }) => {
   deletedDocuments.add(detail.id);
   attachments = attachments.filter((file) => file.id !== detail.id);
-  attachmentChange++;
+  contextFiles = contextFiles.filter((file) => file.id !== detail.id);
   updateAttachments();
 });
-let uploadGeneration = null;
-function updateAttachments() {
-  const holder = el('chat-attachments');
+let uploadBatch = null;
+function pendingUploads() {
+  return uploadBatch?.generation === chatGeneration ? uploadBatch.files.length : 0;
+}
+function showFileChips(holder, files, removeFile) {
   holder.replaceChildren();
-  holder.hidden = attachments.length === 0;
-  for (const file of attachments) {
+  holder.hidden = files.length === 0;
+  for (const file of files) {
     const chip = document.createElement('span');
     const name = document.createElement('a');
     name.href = documentHash(file.id);
@@ -34,18 +63,40 @@ function updateAttachments() {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = '×';
-    remove.setAttribute('aria-label', '移除对话附件 ' + file.name);
-    remove.onclick = () => {
-      attachments = attachments.filter((item) => item.id !== file.id);
-      attachmentChange++;
-      updateAttachments();
-    };
+    remove.setAttribute('aria-label', '移除 ' + file.name);
+    remove.onclick = () => removeFile(file.id);
     chip.append(name, remove);
     holder.append(chip);
   }
-  const uploading = uploadGeneration === chatGeneration;
-  el('chat-upload').disabled = uploading || attachments.length >= 4;
+}
+function updateAttachments() {
+  showFileChips(el('chat-attachments'), attachments, (id) => {
+    attachments = attachments.filter((file) => file.id !== id);
+    updateAttachments();
+  });
+  const context = el('chat-context');
+  context.hidden = !contextFiles.length;
+  context.querySelector('summary').textContent = '本对话资料 · ' + contextFiles.length;
+  showFileChips(el('chat-context-files'), contextFiles, (id) => {
+    contextFiles = contextFiles.filter((file) => file.id !== id);
+    contextEdited = true;
+    updateAttachments();
+  });
+  const uploading = pendingUploads() > 0;
+  el('chat-upload').disabled = uploading || attachments.length + contextFiles.length >= 4;
   el('ask-send').disabled = busy || uploading;
+  const continuation = el('chat-continue');
+  if (continuation) continuation.disabled = busy || uploading;
+}
+function savedContext(thread) {
+  const files = new Map();
+  let ids = [];
+  for (const message of thread?.messages || []) {
+    if (message.role !== 'user') continue;
+    for (const file of message.attachments || []) files.set(file.id, file);
+    if (Array.isArray(message.documentIds)) ids = message.documentIds;
+  }
+  return ids.filter((id) => files.has(id) && !deletedDocuments.has(id)).map((id) => files.get(id));
 }
 function setToolMenu(open) {
   el('chat-tool-menu').hidden = !open;
@@ -75,37 +126,91 @@ el('tool-review-plan').onclick = () => {
   input.focus();
 };
 el('chat-upload').onclick = () => el('chat-file').click();
-el('chat-file').onchange = async () => {
+el('chat-file').onchange = () => {
   const files = Array.from(el('chat-file').files);
   el('chat-file').value = '';
+  attachFiles(files);
+};
+
+async function attachFiles(files) {
   if (!files.length) return;
-  if (files.length + attachments.length > 4) {
-    el('ask-error').textContent = '每次对话最多选 4 份课件，请减少所选文件。';
+  if (contextFiles.length + attachments.length + pendingUploads() + files.length > 4) {
+    const message = '每次对话最多选 4 份课件，请减少所选文件。';
+    el('ask-error').textContent = message;
+    if (pendingUploads()) uploadBatch.errors.push(message);
     return;
   }
-  const epoch = chatGeneration;
-  uploadGeneration = epoch;
+  if (pendingUploads()) {
+    uploadBatch.files.push(...files);
+    return;
+  }
+  const batch = { generation: chatGeneration, files: [...files], errors: [] };
+  uploadBatch = batch;
   updateAttachments();
-  const errors = [];
-  for (const file of files) {
-    if (epoch !== chatGeneration) break;
+  while (batch.files.length && batch.generation === chatGeneration) {
+    const file = batch.files[0];
     el('ask-error').textContent = '正在上传并提取「' + file.name + '」…';
     try {
       const saved = await uploadCourseFile(file);
       deletedDocuments.delete(saved.id);
-      if (epoch === chatGeneration && !attachments.some((a) => a.id === saved.id)) {
+      if (
+        batch.generation === chatGeneration &&
+        ![...attachments, ...contextFiles].some((a) => a.id === saved.id)
+      ) {
         attachments.push(saved);
-        attachmentChange++;
         updateAttachments();
       }
     } catch (err) {
-      errors.push(file.name + '：' + err.message);
+      batch.errors.push(file.name + '：' + err.message);
     }
+    batch.files.shift();
   }
-  if (epoch === chatGeneration) el('ask-error').textContent = errors.join(' ');
-  if (uploadGeneration === epoch) uploadGeneration = null;
+  if (batch.generation === chatGeneration) el('ask-error').textContent = batch.errors.join(' ');
+  if (uploadBatch === batch) uploadBatch = null;
   updateAttachments();
-};
+}
+
+const hubInput = el('hub-chat-input');
+function handlePaste(event) {
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const atHome = event.currentTarget === hubInput;
+  let files = Array.from(clipboard.files || []);
+  if (!files.length) {
+    files = Array.from(clipboard.items || [])
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+  }
+  const plainText = clipboard.getData('text/plain');
+  // Copying a selection in Office may also put a preview image on the clipboard.
+  if (plainText && files.length && files.every((file) => file.type.startsWith('image/'))) return;
+  if (!files.length) {
+    const pathOnly = /^"?(?:[a-z]:[\\/]|\\\\|file:\/\/|\/)[^\r\n]+\.(?:pdf|docx?|pptx?)"?$/i;
+    const clipboardPath = plainText.trim() || clipboard.getData('text/uri-list').trim();
+    if (pathOnly.test(clipboardPath) || Array.from(clipboard.types || []).includes('Files')) {
+      const status = el(atHome ? 'hub-paste-status' : 'ask-error');
+      status.hidden = false;
+      status.textContent = atHome
+        ? '浏览器未提供文件内容。可点「＋」打开对话，再点「上传课件」选择原文件。'
+        : '浏览器未提供文件内容。请点「上传课件」选择原文件。';
+    }
+    return;
+  }
+
+  event.preventDefault();
+  if (atHome) {
+    const question = hubInput.value;
+    hubInput.value = '';
+    el('hub-paste-status').hidden = true;
+    newChat();
+    input.value = question;
+    input.focus();
+  }
+  attachFiles(files);
+}
+input.addEventListener('paste', handlePaste);
+hubInput.addEventListener('paste', handlePaste);
 function study() {
   switchView('study');
 }
@@ -128,8 +233,11 @@ function newChat(location = null) {
   history.replaceState({ chatLocation }, '');
   clearSkill();
   setToolMenu(false);
+  draftKey = crypto.randomUUID();
   attachments = [];
-  acknowledgedChange = ++attachmentChange;
+  contextFiles = [];
+  contextEdited = false;
+  el('chat-context').open = false;
   updateAttachments();
   selected = null;
   input.value = '';
@@ -164,17 +272,21 @@ function selectThread(id) {
   selected = id;
   chatGeneration++;
   if (different) {
-    const last = threads
-      .find((thread) => thread.id === id)
-      ?.messages.findLast((m) => m.role === 'user');
-    attachments = (last?.attachments || []).filter((file) => !deletedDocuments.has(file.id));
-    acknowledgedChange = ++attachmentChange;
+    attachments = [];
+    contextFiles =
+      pendingTurns.get(id)?.contextFiles ||
+      savedContext(threads.find((thread) => thread.id === id));
+    contextEdited = false;
+    el('chat-context').open = false;
     input.value = '';
     el('ask-error').textContent = '';
   }
   setToolMenu(false);
   updateAttachments();
   switchView('chat', '#chat=' + encodeURIComponent(id));
+  const pending = pendingTurns.get(id);
+  if (pending?.body)
+    history.replaceState({ ...history.state, pendingRequest: pending.body.requestId }, '');
   draw();
 }
 document.addEventListener('kanshan:open-resource', async (e) => {
@@ -210,14 +322,13 @@ document.addEventListener('kanshan:attach-document', ({ detail }) => {
     newChat();
     if (detail.fromDesk) input.value = el('hub-chat-input').value;
   }
-  if (!attachments.some((file) => file.id === detail.file.id)) {
-    if (attachments.length >= 4) {
+  if (![...attachments, ...contextFiles].some((file) => file.id === detail.file.id)) {
+    if (contextFiles.length + attachments.length + pendingUploads() >= 4) {
       el('ask-error').textContent = '每次最多使用 4 份课件，请先移除一份。';
       return;
     }
     attachments.push(detail.file);
     deletedDocuments.delete(detail.file.id);
-    attachmentChange++;
     updateAttachments();
   }
   input.focus();
@@ -227,15 +338,41 @@ document.addEventListener('kanshan:skill-picked', () => {
   if (!selected) history.replaceState({ chatLocation }, '');
   input.focus();
 });
-function draw() {
+function draw({ keepScroll = false, reveal = false } = {}) {
   const thread = threads.find((t) => t.id === selected);
-  document.body.classList.toggle('has-chat', !!thread);
+  const pending = pendingTurns.get(selected ?? draftKey);
+  const hasChat = !!(thread || pending);
+  const transcript = el('transcript');
+  const scrollTop = transcript.scrollTop;
+  const openThinking = new Set(
+    [...transcript.querySelectorAll('.chat-thinking-details[open]')].map(
+      (item) => item.dataset.turn,
+    ),
+  );
+  document.body.classList.toggle('has-chat', hasChat);
   el('file-resource').dataset.chat = thread?.id || '';
   if (document.body.dataset.view === 'chat') el('file-resource').hidden = !thread;
-  el('welcome').hidden = !!thread;
-  el('quick-prompts').hidden = !!thread;
-  el('transcript').replaceChildren();
+  el('welcome').hidden = hasChat;
+  el('quick-prompts').hidden = hasChat;
+  transcript.replaceChildren();
   el('threads').replaceChildren();
+  for (const turn of pendingTurns.values()) {
+    if (!turn.body || turn.body.id) continue;
+    const button = document.createElement('button');
+    button.textContent = turn.body.text.slice(0, 28);
+    button.className = turn.key === (selected ?? draftKey) ? 'selected' : '';
+    button.onclick = () => {
+      if (selected !== null || draftKey !== turn.key) {
+        newChat(turn.body.location);
+        draftKey = turn.key;
+        contextFiles = [...turn.contextFiles];
+        updateAttachments();
+      } else switchView('chat');
+      history.replaceState({ chatLocation, pendingRequest: turn.body.requestId }, '');
+      draw();
+    };
+    el('threads').append(button);
+  }
   for (const t of threads) {
     const b = document.createElement('button');
     b.textContent = t.title;
@@ -244,11 +381,23 @@ function draw() {
     makeResourceDraggable(b, 'chat', t.id);
     el('threads').append(b);
   }
-  for (const m of thread?.messages || []) {
+  let lastFiles = new Set();
+  let turnThinking;
+  for (const [index, m] of (thread?.messages || []).entries()) {
     const p = document.createElement('div');
     p.className = 'turn ' + m.role;
-    p.textContent = m.text;
     if (m.role === 'assistant') {
+      const details = thinkingDetails(m.thinking);
+      if (details) {
+        details.dataset.turn = thread.id + ':' + index;
+        details.open = openThinking.has(details.dataset.turn);
+        p.append(details);
+      }
+      const body = document.createElement('div');
+      body.className = 'chat-markdown';
+      body.append(renderMarkdown(m.text));
+      p.append(body);
+      if (reveal && m === thread.messages.at(-1)) revealReply(body);
       appendSkillTrace(p, m);
       if (m.memoryRefs?.length) {
         const reference = document.createElement('a');
@@ -257,8 +406,16 @@ function draw() {
         reference.textContent = '参考了学习记忆';
         p.append(reference);
       }
-    }
-    appendToolsAndSources(p, m);
+    } else p.textContent = m.text;
+    if (m.role === 'user') {
+      turnThinking = m.deepThinking;
+      // Older saved replies repeated the full inherited attachment list on every turn.
+      appendToolsAndSources(p, {
+        ...m,
+        attachments: m.attachments?.filter((f) => !lastFiles.has(f.id)),
+      });
+      if (Array.isArray(m.documentIds)) lastFiles = new Set(m.documentIds);
+    } else appendToolsAndSources(p, m);
     if (m.role === 'assistant' && m.reminderReceipt?.agreementId) {
       const links = document.createElement('div');
       links.className = 'course-refs';
@@ -268,21 +425,60 @@ function draw() {
       links.append(link);
       p.append(links);
     }
-    el('transcript').append(p);
+    if (
+      m.role === 'assistant' &&
+      m.incomplete === true &&
+      m === thread.messages.at(-1) &&
+      !pending
+    ) {
+      const status = document.createElement('div');
+      status.className = 'chat-incomplete';
+      const note = document.createElement('span');
+      const reasons = {
+        length: '模型这次达到输出上限，已保留写好的部分。',
+        size: '这条回复已达到单条消息的长度上限。',
+        interrupted: '续写中断，已保留写好的部分。',
+      };
+      note.textContent = reasons[m.incompleteReason] || '这条回复还没写完。';
+      const button = document.createElement('button');
+      button.id = 'chat-continue';
+      button.type = 'button';
+      button.textContent = '继续回答';
+      button.disabled = busy || pendingUploads() > 0;
+      button.onclick = () =>
+        submitTurn({
+          key: thread.id,
+          body: {
+            id: thread.id,
+            text: '继续刚才未完成的回答，从中断处接着说。',
+            requestId: crypto.randomUUID(),
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+            ...(!thinkingToggle.hidden
+              ? { deepThinking: turnThinking ?? (m.thinking ? true : deepThinking) }
+              : {}),
+          },
+          files: [],
+          contextFiles: savedContext(thread),
+        });
+      status.append(note, button);
+      p.append(status);
+    }
+    transcript.append(p);
   }
-  el('transcript').scrollTop = el('transcript').scrollHeight;
+  if (pending) {
+    if (pending.body && !thread?.messages.some((m) => m.requestId === pending.body.requestId)) {
+      const user = document.createElement('div');
+      user.className = 'turn user';
+      user.textContent = pending.body.text;
+      appendToolsAndSources(user, { attachments: pending.files });
+      transcript.append(user);
+    }
+    transcript.append(pendingReply(pending, () => submitTurn(pending)));
+  }
+  transcript.scrollTop = keepScroll ? scrollTop : transcript.scrollHeight;
 }
-async function api(body) {
-  const r = await fetch(
-    '/api/companion/chats',
-    body
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }
-      : { cache: 'no-store' },
-  );
+async function api() {
+  const r = await fetch('/api/companion/chats', { cache: 'no-store' });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || '未能连接');
   return data;
@@ -296,7 +492,10 @@ function loadThreads() {
       const changed = threads.filter((thread) => before.get(thread.id) !== thread);
       const changedIds = new Set(changed.map((thread) => thread.id));
       threads = [...changed, ...data.threads.filter((thread) => !changedIds.has(thread.id))];
-      el('model-status').textContent = data.model ? '模型已配置' : '本地工具模式';
+      thinkingToggle.hidden = data.deepThinkingAvailable !== true;
+      const mode = data.model ? '模型已配置' : '本地工具模式';
+      el('model-status').textContent = mode;
+      el('study-model-status').textContent = mode;
     })
     .finally(() => {
       loadingThreads = null;
@@ -309,62 +508,114 @@ input.onkeydown = (e) => {
     el('ask-form').requestSubmit();
   }
 };
-el('ask-form').onsubmit = async (e) => {
+el('ask-form').onsubmit = (e) => {
   e.preventDefault();
-  if (busy || uploadGeneration === chatGeneration || !input.value.trim()) return;
-  const text = input.value.trim();
+  if (busy || pendingUploads() || !input.value.trim()) return;
   const skillId = selectedSkillId();
-  busy = true;
-  el('ask-send').disabled = true;
-  el('ask-error').textContent = '正在回复…';
-  const id = selected;
-  const generation = chatGeneration;
-  const sentChange = attachmentChange;
-  try {
-    const body = {
-      id,
-      text,
+  const files = [...attachments];
+  const changed = contextEdited || files.length > 0;
+  contextFiles = [...contextFiles, ...files];
+  const turn = {
+    key: selected ?? draftKey,
+    body: {
+      id: selected,
+      text: input.value.trim(),
+      requestId: crypto.randomUUID(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      ...(!id || sentChange !== acknowledgedChange
-        ? { documentIds: attachments.map((file) => file.id) }
-        : {}),
-      ...(!id && chatLocation ? { location: chatLocation } : {}),
+      ...(!thinkingToggle.hidden ? { deepThinking } : {}),
+      ...(changed ? { documentIds: contextFiles.map((f) => f.id) } : {}),
+      ...(!selected && chatLocation ? { location: chatLocation } : {}),
       ...(skillId ? { skillId } : {}),
-    };
-    const key = JSON.stringify([generation, body]);
-    if (lastSubmission?.key !== key) lastSubmission = { key, requestId: crypto.randomUUID() };
-    const t = await api({ ...body, requestId: lastSubmission.requestId });
-    lastSubmission = null;
-    threads = [t, ...threads.filter((x) => x.id !== t.id)];
-    if (t.messages.at(-1)?.reminderReceipt)
-      document.dispatchEvent(new Event('kanshan:agreement-saved'));
-    if (selected === id && chatGeneration === generation) {
-      selected = t.id;
-      if (sentChange === attachmentChange) {
-        const last = t.messages.findLast((m) => m.role === 'user');
-        attachments = [...(last?.attachments || [])];
-        acknowledgedChange = sentChange;
-        updateAttachments();
-      }
-      chatLocation = null;
-      if (document.body.dataset.view === 'chat')
-        history.replaceState(null, '', '#chat=' + encodeURIComponent(t.id));
-      if (input.value.trim() === text) input.value = '';
-      if (selectedSkillId() === skillId) clearSkill();
-    }
-    el('ask-error').textContent = '';
-    document.dispatchEvent(new Event('kanshan:resources-changed'));
-    draw();
+    },
+    files,
+    contextFiles: [...contextFiles],
+  };
+  input.value = '';
+  attachments = [];
+  contextEdited = false;
+  clearSkill();
+  el('ask-error').textContent = '';
+  submitTurn(turn);
+};
+function finishTurn(turn, t) {
+  pendingTurns.delete(turn.key);
+  threads = [t, ...threads.filter((existing) => existing.id !== t.id)];
+  if (t.messages.at(-1)?.reminderReceipt)
+    document.dispatchEvent(new Event('kanshan:agreement-saved'));
+  const current = (selected ?? draftKey) === turn.key;
+  if (current) {
+    selected = t.id;
+    chatLocation = null;
+    if (!contextEdited) contextFiles = savedContext(t);
+    if (document.body.dataset.view === 'chat')
+      history.replaceState(null, '', '#chat=' + encodeURIComponent(t.id));
+    el('chat-announcement').textContent = '看山已回复。';
+  }
+  document.dispatchEvent(new Event('kanshan:resources-changed'));
+  draw({ keepScroll: true, reveal: current && document.body.dataset.view === 'chat' });
+}
+async function submitTurn(turn) {
+  if (busy) return;
+  busy = true;
+  turn.error = '';
+  turn.stage = 'sending';
+  pendingTurns.set(turn.key, turn);
+  history.replaceState({ ...history.state, pendingRequest: turn.body.requestId }, '');
+  updateAttachments();
+  draw();
+  try {
+    const t = await sendChat(turn.body, (stage) => {
+      turn.stage = stage;
+      const phase = el('chat-pending')?.querySelector('[data-phase]');
+      if (phase && (selected ?? draftKey) === turn.key) phase.textContent = phaseLabel(stage);
+    });
+    finishTurn(turn, t);
   } catch (err) {
-    el('ask-error').textContent = err.message;
+    turn.error = err instanceof TypeError ? '连接中断，原消息和附件已保留。' : err.message;
+    if ((selected ?? draftKey) === turn.key) {
+      if (turn.body.documentIds) contextEdited = true;
+      el('chat-announcement').textContent = turn.error;
+      draw({ keepScroll: true });
+    }
   } finally {
     busy = false;
     updateAttachments();
-    if (document.body.dataset.view === 'chat') input.focus();
   }
-};
+}
+const restoringRequest = history.state?.pendingRequest;
+async function restoreTurn() {
+  if (!restoringRequest || history.state?.pendingRequest !== restoringRequest) return draw();
+  const route = location.hash;
+  const key = new URLSearchParams(route.slice(1)).get('chat') || draftKey;
+  const turn = { key, stage: 'recovering' };
+  // Only the opaque request ID survives a reload. Always recover private content from the authenticated workspace.
+  pendingTurns.set(key, turn);
+  busy = true;
+  try {
+    // A deep answer may spend two minutes on its first pass and 90 seconds continuing.
+    const deadline = Date.now() + 240_000;
+    for (let i = 0; ; i++) {
+      if (location.hash !== route || history.state?.pendingRequest !== restoringRequest) break;
+      const t = threads.find((item) => item.messages.some((m) => m.requestId === restoringRequest));
+      if (t) return finishTurn(turn, t);
+      if (Date.now() >= deadline) break;
+      if (!i) draw();
+      await new Promise((resolve) => setTimeout(resolve, i < 10 ? 1500 : 4000));
+      await loadThreads();
+    }
+    if (history.state?.pendingRequest === restoringRequest) {
+      history.replaceState({ ...history.state, pendingRequest: null }, '');
+      el('ask-error').textContent = '还没有找到这条回复。可以从最近对话查看，或再次提问。';
+    }
+  } finally {
+    pendingTurns.delete(key);
+    busy = false;
+    updateAttachments();
+    draw({ keepScroll: true });
+  }
+}
 loadThreads()
-  .then(draw)
+  .then(restoreTurn)
   .catch((err) => {
     el('ask-error').textContent = err.message;
   });

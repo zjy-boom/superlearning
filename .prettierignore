@@ -3,3 +3,4 @@ server/vendor
 node_modules
 package-lock.json
 public/assets
+public/js/marked.js

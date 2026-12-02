@@ -201,6 +201,8 @@ export async function chatAnswer({
   sourceChatId,
   pauseForThisWake,
   reminder,
+  deepThinking,
+  onProgress,
 }) {
   const catalog = allSkills(state.skillLibrary ?? freshLibrary());
   const [command] = text.split(/\s/, 1);
@@ -220,7 +222,17 @@ export async function chatAnswer({
     });
     return (
       managed ??
-      runToolTurn({ input: text, history, env, documents, documentIds, memory, reminder })
+      runToolTurn({
+        input: text,
+        history,
+        env,
+        documents,
+        documentIds,
+        memory,
+        reminder,
+        deepThinking,
+        onProgress,
+      })
     );
   }
   if (!skill.available) throw fail(409, '这个技能需要本机开发工具。');
@@ -241,6 +253,8 @@ export async function chatAnswer({
       documents,
       documentIds,
       memory,
+      deepThinking,
+      onProgress,
     });
     return { ...reply, skillCalls: [{ id: skill.id, name: skill.name, source: skill.source }] };
   } else if (skill.id === 'hs') {
