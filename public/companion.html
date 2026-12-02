@@ -256,6 +256,7 @@
           <input type="file" id="chat-file" accept=".pdf,.docx,.pptx" multiple hidden />
           <div id="chat-tool-menu" class="course-tool-menu" hidden>
             <a href="#documents">选择已上传课件</a>
+            <button type="button" id="tool-study-reminder">约学习提醒</button>
             <button type="button" id="pick-skill">选择技能</button>
             <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
             <button type="button" id="tool-review-plan">
@@ -415,7 +416,11 @@
         <div class="surface-column study-surface">
           <p id="notice" role="status" class="notice" hidden></p>
           <span id="status" hidden></span><span id="context" hidden></span>
-          <div class="study-thread">
+          <div id="study-receipt-status" hidden>
+            <p id="receipt-message" role="status"></p>
+            <a id="receipt-current" href="#study" hidden>查看当前学习约定</a>
+          </div>
+          <div class="study-thread" id="study-thread">
             <section class="entry" aria-labelledby="agreement-title">
               <h2 id="agreement-title">约个学习时间</h2>
               <details class="channel-options">

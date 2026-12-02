@@ -13,6 +13,7 @@ import { openObsidianSync } from './obsidian-sync.js';
 import { openCourseDocuments } from './course-documents.js';
 import { openMemoryStore } from './memory.js';
 import { currentReferences } from './memory-chat.js';
+import { commitChatReminder, confirmationReply } from './chat-agreement.js';
 import { listProjects, editProjects, placeItem } from './projects.js';
 import { changeTime, emptyTime } from './study-time.js';
 
@@ -202,56 +203,57 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     });
     return applied;
   }
+  function installAgreement(s, input) {
+    if (s.agreement && s.agreement.status !== 'closed')
+      throw fail(409, '已有进行中的约定，可以改约或结束。');
+    const at = now();
+    let agreement;
+    try {
+      agreement = createAgreement(input, at);
+    } catch (error) {
+      throw fail(400, error.message);
+    }
+    if (input.source != null) {
+      if (input.exercise != null) throw fail(400, '一次约定只能关联一处课件或一道练习。');
+      const { documentId, index, label, name } = documents.read(
+        input.source.documentId,
+        input.source.index,
+      );
+      agreement.source = { documentId, index, label, name };
+    }
+    if (input.exercise != null) {
+      const book = s.notebooks?.find((n) => n.id === input.exercise.notebookId);
+      const section = book?.sections.find((s) => s.id === input.exercise.sectionId);
+      if (!section) throw fail(404, '这道练习不在当前工作区。');
+      agreement.exercise = { notebookId: book.id, sectionId: section.id };
+      agreement.exercisePrompt = section.quiz.prompt;
+    }
+    if (s.agreement)
+      s.history.push({
+        agreement: s.agreement,
+        messages: s.messages,
+        events: s.events,
+        draft: s.draft,
+      });
+    s.agreement = {
+      ...agreement,
+      id: randomUUID(),
+      version: 1,
+      status: 'scheduled',
+      writing: '',
+      writingRevision: 0,
+    };
+    s.events = [];
+    s.messages = [];
+    s.lastStop = '';
+    s.round = 0;
+    s.draft = null;
+    s.pending = [];
+    s.nextWake = agreement.wakeAt;
+    event(s, at, '已记下目标和本次联系约定');
+  }
   async function create(input) {
-    await update((s) => {
-      if (s.agreement && s.agreement.status !== 'closed')
-        throw fail(409, '已有进行中的约定，可以改约或结束。');
-      const at = now();
-      let agreement;
-      try {
-        agreement = createAgreement(input, at);
-      } catch (error) {
-        throw fail(400, error.message);
-      }
-      if (input.source != null) {
-        if (input.exercise != null) throw fail(400, '一次约定只能关联一处课件或一道练习。');
-        const { documentId, index, label, name } = documents.read(
-          input.source.documentId,
-          input.source.index,
-        );
-        agreement.source = { documentId, index, label, name };
-      }
-      if (input.exercise != null) {
-        const book = s.notebooks?.find((n) => n.id === input.exercise.notebookId);
-        const section = book?.sections.find((s) => s.id === input.exercise.sectionId);
-        if (!section) throw fail(404, '这道练习不在当前工作区。');
-        agreement.exercise = { notebookId: book.id, sectionId: section.id };
-        agreement.exercisePrompt = section.quiz.prompt;
-      }
-      if (s.agreement)
-        s.history.push({
-          agreement: s.agreement,
-          messages: s.messages,
-          events: s.events,
-          draft: s.draft,
-        });
-      s.agreement = {
-        ...agreement,
-        id: randomUUID(),
-        version: 1,
-        status: 'scheduled',
-        writing: '',
-        writingRevision: 0,
-      };
-      s.events = [];
-      s.messages = [];
-      s.lastStop = '';
-      s.round = 0;
-      s.draft = null;
-      s.pending = [];
-      s.nextWake = agreement.wakeAt;
-      event(s, at, '已记下目标和本次联系约定');
-    });
+    await update((s) => installAgreement(s, input));
     return snapshot();
   }
   async function reschedule(when) {
@@ -642,7 +644,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       return listSkills(state, env);
     },
     chats: () => copy(state.chats || []),
-    async chat({ id, text, skillId, location, documentIds, requestId = randomUUID() }) {
+    async chat({ id, text, skillId, location, documentIds, timeZone, requestId = randomUUID() }) {
       if (typeof text !== 'string' || !text.trim() || text.length > 4000)
         throw fail(400, '请输入 1 至 4000 字。');
       if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(requestId))
@@ -657,6 +659,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             location?.projectId ?? null,
             location?.folderId ?? null,
             documentIds ?? null,
+            ...(timeZone !== undefined ? [timeZone] : []),
           ]),
         )
         .digest('hex');
@@ -704,22 +707,43 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       if (!thread && location !== undefined)
         placeItem({ projectTree: copy(state.projectTree) }, 'chat', key, location);
       const active = state.agreement;
+      const zone = timeZone ?? active?.timeZone ?? 'Asia/Singapore';
+      try {
+        if (typeof zone !== 'string' || !zone || zone.length > 100) throw Error();
+        new Intl.DateTimeFormat('zh-CN', { timeZone: zone });
+      } catch {
+        throw fail(400, '请选择有效的时区。');
+      }
       answering = true;
       try {
-        let result = await chatAnswer({
-          text: value,
-          memory,
-          requestId,
-          sourceChatId: key,
-          pauseForThisWake: (scope) => pauseFromChat(requestId, digest, active, scope),
-          documents,
-          documentIds: selected,
-          history: thread?.messages || [],
-          env,
-          skillId,
-          state,
-        });
+        let result =
+          (skillId == null && confirmationReply(value, thread?.messages.at(-1))) ||
+          (await chatAnswer({
+            text: value,
+            reminder: {
+              timeZone: zone,
+              now: now(),
+              channel: channel?.type || (channel ? 'telegram' : 'desk'),
+            },
+            memory,
+            requestId,
+            sourceChatId: key,
+            pauseForThisWake: (scope) => pauseFromChat(requestId, digest, active, scope),
+            documents,
+            documentIds: selected,
+            history: thread?.messages || [],
+            env,
+            skillId,
+            state,
+          }));
         await update((s) => {
+          if (result.reminderRequest) {
+            result = commitChatReminder(s, result.reminderRequest, result.replaceTarget, {
+              now,
+              install: installAgreement,
+              channel,
+            });
+          }
           if (result.memoryRefs?.length && !memoryIsCurrent(result.memoryRefs)) {
             result = {
               role: 'assistant',

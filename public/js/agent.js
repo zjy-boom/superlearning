@@ -61,6 +61,11 @@ el('tool-mcp').onclick = () => {
   input.value = '/mcp';
   input.focus();
 };
+el('tool-study-reminder').onclick = () => {
+  clearSkill();
+  if (!input.value.trim()) input.value = '提醒我';
+  input.focus();
+};
 el('tool-review-plan').onclick = () => {
   const date = new Date();
   const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60000)
@@ -254,6 +259,15 @@ function draw() {
       }
     }
     appendToolsAndSources(p, m);
+    if (m.role === 'assistant' && m.reminderReceipt?.agreementId) {
+      const links = document.createElement('div');
+      links.className = 'course-refs';
+      const link = document.createElement('a');
+      link.href = '#' + new URLSearchParams({ agreement: m.reminderReceipt.agreementId });
+      link.textContent = '查看这次学习约定';
+      links.append(link);
+      p.append(links);
+    }
     el('transcript').append(p);
   }
   el('transcript').scrollTop = el('transcript').scrollHeight;
@@ -300,26 +314,6 @@ el('ask-form').onsubmit = async (e) => {
   if (busy || uploadGeneration === chatGeneration || !input.value.trim()) return;
   const text = input.value.trim();
   const skillId = selectedSkillId();
-  if (
-    !skillId &&
-    attachments.length === 0 &&
-    (/^(?:请|麻烦|帮我)?(?:建一个学习约定|提醒我|叫我学习)/.test(text) ||
-      /(?:分钟后|小时后|点钟?|明天|今晚|周[一二三四五六日]).{0,18}(?:提醒我|叫我)/.test(text))
-  ) {
-    study();
-    if (!el('create').hidden) {
-      el('goal').value = text.replace(/^.*?提醒我/, '').slice(0, 200) || text.slice(0, 200);
-      const time = text.match(/(\d+|一)\s*分钟后/);
-      if (time) {
-        const d = new Date(Date.now() + Number(time[1] === '一' ? 1 : time[1]) * 60000);
-        if (Number.isFinite(d.getTime()))
-          el('wake').value = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-            .toISOString()
-            .slice(0, 19);
-      }
-    }
-    return;
-  }
   busy = true;
   el('ask-send').disabled = true;
   el('ask-error').textContent = '正在回复…';
@@ -330,6 +324,7 @@ el('ask-form').onsubmit = async (e) => {
     const body = {
       id,
       text,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       ...(!id || sentChange !== acknowledgedChange
         ? { documentIds: attachments.map((file) => file.id) }
         : {}),
@@ -341,6 +336,8 @@ el('ask-form').onsubmit = async (e) => {
     const t = await api({ ...body, requestId: lastSubmission.requestId });
     lastSubmission = null;
     threads = [t, ...threads.filter((x) => x.id !== t.id)];
+    if (t.messages.at(-1)?.reminderReceipt)
+      document.dispatchEvent(new Event('kanshan:agreement-saved'));
     if (selected === id && chatGeneration === generation) {
       selected = t.id;
       if (sentChange === attachmentChange) {

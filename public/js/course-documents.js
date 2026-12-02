@@ -59,7 +59,7 @@ export function appendToolsAndSources(parent, message) {
     const trace = node('details', '', 'course-trace');
     trace.append(node('summary', '工具记录 · ' + message.toolCalls.length));
     const lines = node('ul');
-    const kinds = { document: '课件', mcp: 'MCP', cli: 'CLI' };
+    const kinds = { document: '课件', mcp: 'MCP', cli: 'CLI', agreement: '约定' };
     for (const call of message.toolCalls) {
       const item = node('li');
       item.append(

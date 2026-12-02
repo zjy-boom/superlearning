@@ -200,6 +200,7 @@ export async function chatAnswer({
   requestId,
   sourceChatId,
   pauseForThisWake,
+  reminder,
 }) {
   const catalog = allSkills(state.skillLibrary ?? freshLibrary());
   const [command] = text.split(/\s/, 1);
@@ -217,7 +218,10 @@ export async function chatAnswer({
       sourceChatId,
       pauseForThisWake,
     });
-    return managed ?? runToolTurn({ input: text, history, env, documents, documentIds, memory });
+    return (
+      managed ??
+      runToolTurn({ input: text, history, env, documents, documentIds, memory, reminder })
+    );
   }
   if (!skill.available) throw fail(409, '这个技能需要本机开发工具。');
   if (skill.requiresModel && !modelConfigured(env)) throw fail(409, '此技能需要连接模型后调用。');

@@ -155,7 +155,7 @@ const replyForm = byId('reply');
 const draft = byId('draft-name');
 let messageSignature = null;
 let eventSignature = null;
-let refreshing = false;
+let refreshing = null;
 let changing = false;
 let generation = 0;
 let noticeType = '';
@@ -353,8 +353,22 @@ function renderEvents(events) {
   }
 }
 
+function showReceiptTarget(agreement) {
+  const id = new URLSearchParams(location.hash.slice(1)).get('agreement');
+  const waiting = agreement === undefined;
+  const unavailable = Boolean(id && (agreement?.id !== id || agreement.status === 'closed'));
+  byId('study-thread').hidden = unavailable;
+  byId('study-receipt-status').hidden = !unavailable;
+  if (!unavailable) return;
+  const message = waiting ? '正在读取这次约定…' : '这次约定已结束或在当前工作区中找不到。';
+  if (byId('receipt-message').textContent !== message)
+    byId('receipt-message').textContent = message;
+  byId('receipt-current').hidden = waiting;
+}
+
 function render(state) {
   const agreement = state.agreement;
+  showReceiptTarget(agreement ?? null);
   const active = Boolean(agreement && agreement.status !== 'closed');
   const telegram = state.channel?.type === 'telegram';
   const webpush = state.channel?.type === 'webpush';
@@ -438,10 +452,10 @@ async function request(route, body) {
   return state;
 }
 
-async function refresh() {
-  if (refreshing || changing) return;
-  const currentGeneration = generation;
-  refreshing = true;
+async function refresh(force = false) {
+  if ((refreshing && !force) || changing) return;
+  const currentGeneration = ++generation;
+  refreshing = currentGeneration;
   try {
     const state = await request('state');
     if (generation !== currentGeneration) return;
@@ -459,7 +473,7 @@ async function refresh() {
       );
     }
   } finally {
-    refreshing = false;
+    if (refreshing === currentGeneration) refreshing = null;
   }
 }
 
@@ -606,6 +620,13 @@ replyForm.addEventListener('submit', async (event) => {
 
 replyForm.querySelector('button').disabled = true;
 byId('reply-text').disabled = true;
+document.addEventListener('kanshan:agreement-saved', () => refresh(true));
+document.addEventListener('kanshan:view-changed', ({ detail }) => {
+  if (detail.view === 'study') {
+    showReceiptTarget();
+    refresh(true);
+  }
+});
 refresh();
 setInterval(() => {
   if (!document.hidden) refresh();
