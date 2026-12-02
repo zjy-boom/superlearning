@@ -11,8 +11,7 @@
   line-height: 1.5;
 }
 .surface-column h1,
-.surface-column .drawer-heading strong,
-.study-thread .entry > h2 {
+.surface-column .drawer-heading strong {
   font-family: inherit;
   font-size: 21px;
   font-weight: 600;
@@ -87,130 +86,6 @@
 .surface-column textarea:focus-visible {
   outline: 2px solid #79947c;
   outline-offset: 1px;
-}
-.study-thread > .entry {
-  border: 0;
-  padding: 0;
-}
-.study-surface .channel-options {
-  margin: 8px 0 21px;
-}
-.channel-options > summary {
-  width: fit-content;
-}
-.channel-options p {
-  color: #647065;
-  line-height: 1.55;
-  margin: 3px 0 6px;
-}
-.study-thread #create,
-.study-thread #current,
-.study-thread .composer {
-  background: #fff;
-  border: 1px solid #daddd5;
-  border-radius: 11px;
-  padding: 17px 18px;
-  box-shadow: 0 2px 4px #27352204;
-}
-.study-thread #create > label:first-child {
-  margin-top: 0;
-}
-.study-thread #create > label,
-.study-thread #create .options-body > label {
-  font-size: 12px;
-  font-weight: 550;
-}
-.study-thread #goal {
-  width: 100%;
-}
-.study-thread #wake {
-  width: min(100%, 255px);
-  display: block;
-}
-.study-thread .options {
-  padding: 7px 0;
-  margin-top: 14px;
-  border-color: #e5e8e1;
-}
-.study-thread .primary-actions {
-  justify-content: space-between;
-  margin-top: 10px;
-}
-.study-thread .primary-actions .plain {
-  font-size: 12px;
-}
-.study-thread #current {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 10px;
-}
-.study-thread #current-goal {
-  font-size: 16px;
-}
-.study-thread #study-to-course {
-  grid-column: 2;
-  grid-row: 1/3;
-  align-self: center;
-}
-.study-thread .current-options {
-  grid-column: 1/-1;
-}
-.study-thread .agreed-time {
-  color: #68716a;
-  font-size: 12px;
-}
-.study-thread .inbox {
-  border-top: 0;
-  padding-top: 0;
-  margin-top: 26px;
-}
-.study-thread .inbox h2 {
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: 0;
-}
-.study-thread .messages {
-  max-height: min(46dvh, 460px);
-  gap: 14px;
-}
-.study-thread .bubble {
-  background: transparent;
-  border: 0;
-  padding: 4px 0;
-  max-width: min(96%, 580px);
-}
-.study-thread .bubble.student {
-  padding: 8px 13px;
-  background: #edf0e9;
-  border-radius: 13px;
-}
-.study-thread .bubble p {
-  font-size: 14px;
-  line-height: 1.65;
-}
-.study-thread .composer {
-  padding: 6px;
-  display: flex;
-  align-items: center;
-}
-.study-thread .composer input {
-  border: 0;
-  background: none;
-  min-width: 0;
-}
-.study-thread .sheet {
-  background: #f3f4ed;
-  border-color: #b9c7b4;
-}
-.study-thread .support > summary {
-  padding: 10px 0;
-  min-height: 36px;
-}
-.study-thread .support {
-  border-color: #e0e4dc;
-  margin-top: 14px;
 }
 .time-summary {
   display: flex;
@@ -367,8 +242,7 @@
   .month-block {
     max-width: 410px;
   }
-  .surface-column h1,
-  .study-thread .entry > h2 {
+  .surface-column h1 {
     font-size: 20px;
   }
   .agent-bar {
@@ -377,12 +251,6 @@
   .agent-bar .file-resource {
     margin-left: 0;
     font-size: 11px;
-  }
-  .study-thread #current {
-    display: block;
-  }
-  .study-thread #study-to-course {
-    margin: 7px 0;
   }
   .surface-column #course-source {
     min-height: 110px;

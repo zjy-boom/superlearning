@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { modelConfigured, reply } from './coach.js';
+import { supportsDeepThinking } from './tool-harness.js';
 import { openStudyHost } from './study-host.js';
 import { createTelegramChannel } from './study-telegram.js';
 import { openReview } from './review.js';
@@ -26,6 +27,41 @@ const send = (res, status, data) => {
   });
   res.end(JSON.stringify(data));
 };
+
+async function streamChat(res, companion, data) {
+  let lastStage;
+  const write = (event) => {
+    if (res.destroyed || res.writableEnded) return;
+    if (!res.headersSent) {
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-store, no-transform',
+        'X-Accel-Buffering': 'no',
+      });
+    }
+    res.write(JSON.stringify(event) + '\n');
+  };
+  try {
+    const thread = await companion.chat(data, (stage) => {
+      if (
+        stage === lastStage ||
+        !['accepted', 'reading', 'thinking', 'composing', 'continuing'].includes(stage)
+      )
+        return;
+      lastStage = stage;
+      write({ type: 'status', stage });
+    });
+    write({ type: 'done', thread });
+  } catch (error) {
+    if (!res.headersSent) throw error;
+    write({
+      type: 'error',
+      status: error.status || 500,
+      error: error.status ? error.message : '这次回复未能完成，请重试。',
+    });
+  }
+  if (!res.destroyed) res.end();
+}
 
 async function readJson(req, limit = 32768) {
   if (!req.headers['content-type']?.startsWith('application/json'))
@@ -234,7 +270,11 @@ export function createServer(env = process.env, personalHost = null, review = nu
         if (pathname === '/api/companion/time' && req.method === 'GET')
           return send(res, 200, companion.studyTime());
         if (pathname === '/api/companion/chats' && req.method === 'GET')
-          return send(res, 200, { threads: companion.chats(), model: modelConfigured(env) });
+          return send(res, 200, {
+            threads: companion.chats(),
+            model: modelConfigured(env),
+            deepThinkingAvailable: supportsDeepThinking(env),
+          });
         if (pathname === '/api/companion/state' && req.method === 'GET')
           return send(res, 200, { ...companion.snapshot(), reviewMode: !!review });
         if (req.method !== 'POST') throw fail(405, '请求方法无效。');
@@ -282,6 +322,10 @@ export function createServer(env = process.env, personalHost = null, review = nu
           case '/api/companion/time':
             return send(res, 200, await companion.changeStudyTime(data));
           case '/api/companion/chats':
+            if (
+              req.headers.accept?.split(',').some((type) => type.trim() === 'application/x-ndjson')
+            )
+              return await streamChat(res, companion, data);
             return send(res, 200, await companion.chat(data));
           case '/api/companion/agreements':
             return send(res, 201, await companion.create(data));

@@ -6,6 +6,7 @@ import { openCourseDocuments } from '../server/course-documents.js';
 import { openStudyHost } from '../server/study-host.js';
 import { createServer } from '../server/index.js';
 import { runToolTurn } from '../server/tool-harness.js';
+import { createChatTools } from '../server/tools/chat-tools.js';
 
 const fixtures = new URL('./fixtures/course-documents/', import.meta.url);
 const fixture = (name) => readFile(new URL(name, fixtures));
@@ -143,6 +144,82 @@ test('Word retains opening order across nested paragraphs and empty first paragr
     (e) => e.status === 413 && /5000/.test(e.message),
   );
   assert.equal(docs.list().length, 1);
+});
+test('one document read covers all extracted Word paragraphs with their original locations', async (t) => {
+  const docs = await openCourseDocuments({ dir: await directory(t) });
+  const doc = await docs.add('讲义.docx', await fixture('nested.docx'));
+  const tool = createChatTools(docs, [doc.id]).find((tool) => tool.name === 'document_read');
+  const result = tool.run({ documentId: doc.id });
+  assert.match(result.text, /全部可提取正文/);
+  for (const text of ['外层结尾', '文本框', '末段']) assert.ok(result.text.includes(text));
+  assert.deepEqual(
+    result.sources.map((source) => source.index),
+    [2, 3, 4],
+  );
+  assert.throws(() => tool.run({ documentId: 'not-attached' }), /请先/);
+  assert.throws(() => tool.run({ documentId: doc.id, offset: 20 }), /编号/);
+});
+
+test('large document reads label excerpts and show material from the beginning, middle and end', () => {
+  const text = '开场依据' + '前'.repeat(5000) + '中央论点' + '后'.repeat(5000) + '结尾限制';
+  const unit = { index: 9, label: '第 9 页', text };
+  const doc = { name: '研究.pdf', units: [unit] };
+  const docs = { get: () => doc };
+  const tool = createChatTools(docs, ['mine']).find((tool) => tool.name === 'document_read');
+  const result = tool.run({ documentId: 'mine' });
+  assert.ok(result.text.length <= 5000);
+  assert.match(result.text, /节选/);
+  for (const phrase of ['开场依据', '中央论点', '结尾限制'])
+    assert.ok(result.text.includes(phrase));
+  assert.deepEqual(result.sources, [
+    { documentId: 'mine', name: doc.name, index: 9, label: '第 9 页' },
+  ]);
+  doc.units = Array.from({ length: 151 }, (_, i) => ({
+    index: i + 1,
+    label: `第 ${i + 1} 页`,
+    text: `出处${i + 1}。` + '正文'.repeat(220),
+  }));
+  const sampled = tool.run({ documentId: 'mine' });
+  assert.ok(sampled.text.length <= 5000);
+  assert.match(sampled.text, /节选/);
+  assert.match(sampled.text, /出处1。/);
+  assert.match(sampled.text, /出处151。/);
+  assert.ok(sampled.sources.some(({ index }) => index > 40 && index < 110));
+  for (const source of sampled.sources) assert.ok(sampled.text.includes(`出处${source.index}。`));
+});
+test('repeated Word chapter labels do not displace the document body', () => {
+  const units = Array.from({ length: 94 }, (_, i) => ({
+    index: i + 1,
+    label: '关于把每一处证据正确带回原文位置的很长章节标题（试读） · 第 ' + (i + 1) + ' 段',
+    text: '独立段落' + i + '：' + '这一段的实质内容。'.repeat(3),
+  }));
+  const tool = createChatTools({ get: () => ({ name: '方案.docx', kind: 'docx', units }) }, [
+    'mine',
+  ]).find((t) => t.name === 'document_read');
+  const out = tool.run({ documentId: 'mine' });
+  assert.match(out.text, /全部可提取正文/);
+  assert.ok(out.text.length <= 5000);
+  for (const u of units) assert.ok(out.text.includes(u.text));
+  for (const source of out.sources) assert.equal(source.label, units[source.index - 1].label);
+});
+test('a long table or many short paragraphs preserve neighboring rows across the available excerpt budget', () => {
+  const units = Array.from({ length: 500 }, (_, i) => ({
+    index: i + 1,
+    label: '审查细则 · 第 ' + (i + 1) + ' 段',
+    text: '表格行 ' + (i + 1) + ' 对应的测量值为 ' + i * 3 + '。',
+  }));
+  const tool = createChatTools({ get: () => ({ name: '明细.docx', kind: 'docx', units }) }, [
+    'mine',
+  ]).find((t) => t.name === 'document_read');
+  const sample = tool.run({ documentId: 'mine' });
+  assert.match(sample.text, /节选/);
+  assert.ok(sample.text.length > 4000 && sample.text.length <= 5000);
+  const included = units.filter((u) => sample.text.includes(u.text));
+  assert.ok(included.length > 100);
+  assert.ok(included.some((u, i) => i > 1 && included[i - 2].index === u.index - 2));
+  assert.ok(included.some((u) => u.index === 1));
+  assert.ok(included.some((u) => u.index === 500));
+  assert.ok(included.some((u) => u.index > 225 && u.index < 275));
 });
 test('HTTP upload/download requires the right workspace; deletion revokes an agreement source without dropping its scheduled wake', async (t) => {
   let now = Date.now();

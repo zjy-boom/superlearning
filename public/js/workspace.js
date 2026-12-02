@@ -443,6 +443,8 @@ function restoreRoute() {
   const params = new URLSearchParams(hash);
   if (hash === 'documents' || params.has('document')) {
     document.dispatchEvent(new Event('kanshan:open-documents'));
+  } else if (params.has('agreement')) {
+    switchView('study', '#' + hash);
   } else if (params.has('hub') || params.has('notebook')) {
     document.dispatchEvent(new Event('kanshan:restore-hub'));
   } else if (params.get('lesson')) {

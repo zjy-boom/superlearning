@@ -24,6 +24,7 @@
     <script type="module" src="/js/memory.js"></script>
     <link rel="stylesheet" href="/css/study-overview.css" />
     <link rel="stylesheet" href="/css/sidebar-toggle.css" />
+    <link rel="stylesheet" href="/css/study-agreement.css" />
     <script type="module" src="/js/sidebar-toggle.js"></script>
     <script type="module" src="/js/hub-home.js"></script>
     <script type="module" src="/js/projects.js"></script>
@@ -86,6 +87,32 @@
         ><strong id="view-title">学习工作台</strong
         ><button id="file-resource" class="file-resource" hidden>收录到项目</button
         ><span id="model-status">正在连接</span>
+        <button
+          type="button"
+          class="study-icon-button"
+          id="study-settings-open"
+          aria-label="学习约定设置"
+          aria-haspopup="dialog"
+          aria-controls="study-settings-sheet"
+          hidden
+        >
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path
+              d="M9.9 3h4.2l.6 2.3 1.7 1 2.3-.6 2.1 3.6-1.7 1.7v2l1.7 1.7-2.1 3.6-2.3-.6-1.7 1-.6 2.3H9.9l-.6-2.3-1.7-1-2.3.6-2.1-3.6L4.9 13v-2L3.2 9.3l2.1-3.6 2.3.6 1.7-1Z"
+            />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
       </header>
       <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title">
         <div class="hub-scroll">
@@ -167,6 +194,7 @@
             </button>
             <input
               id="hub-chat-input"
+              title="可在输入框粘贴文字或复制的 PDF、DOCX、PPTX 文件"
               type="text"
               maxlength="4000"
               required
@@ -178,6 +206,7 @@
               ↑
             </button>
           </form>
+          <p id="hub-paste-status" class="course-status" role="status" hidden></p>
         </div>
       </section>
       <section id="reader-view" class="desk-scroll" hidden>
@@ -241,7 +270,13 @@
             <section class="heat-preview" data-heat-preview aria-label="近期学习热力图"></section>
           </div>
         </div>
-        <div id="transcript" role="log" aria-live="polite"></div>
+        <details id="chat-context" class="chat-context" hidden>
+          <summary>本对话资料</summary>
+          <p>追问时会继续参考这些文件。</p>
+          <div id="chat-context-files" class="course-chips"></div>
+        </details>
+        <div id="transcript" role="log" aria-label="对话记录" aria-live="off"></div>
+        <p id="chat-announcement" class="chat-sr-only" role="status" aria-live="polite"></p>
         <form id="ask-form" class="ask-form">
           <textarea
             id="ask"
@@ -252,10 +287,11 @@
             placeholder="聊聊你正学到哪儿，也可以问我别的事…"
           ></textarea>
           <div id="skill-choice" hidden></div>
-          <div id="chat-attachments" class="course-chips" aria-label="对话附件" hidden></div>
+          <div id="chat-attachments" class="course-chips" aria-label="待发送的附件" hidden></div>
           <input type="file" id="chat-file" accept=".pdf,.docx,.pptx" multiple hidden />
           <div id="chat-tool-menu" class="course-tool-menu" hidden>
             <a href="#documents">选择已上传课件</a>
+            <button type="button" id="tool-study-reminder">约学习提醒</button>
             <button type="button" id="pick-skill">选择技能</button>
             <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
             <button type="button" id="tool-review-plan">
@@ -264,8 +300,35 @@
             <button type="button" id="tool-mcp">查看远端工具 <code>/mcp</code></button>
           </div>
           <div class="ask-tools">
-            <button type="button" id="chat-upload" title="上传 PDF、Word 或 PowerPoint 到课件库">
-              上传课件
+            <button
+              type="button"
+              id="chat-upload"
+              aria-label="上传课件"
+              title="选择 PDF、DOCX、PPTX，也可以直接粘贴文件"
+            >
+              <svg
+                class="chat-upload-icon"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              >
+                <path
+                  d="m8 14 7-7a2.1 2.1 0 0 1 3 3l-9 9a4 4 0 0 1-5.7-5.7l10-10a2 2 0 0 1 2.8 0"
+                />
+              </svg>
+              <span>上传课件</span>
+            </button>
+            <button
+              type="button"
+              id="chat-thinking"
+              aria-pressed="false"
+              title="让 DeepSeek 先推敲，再回答"
+              hidden
+            >
+              <span class="thinking-mark" aria-hidden="true"></span>深度思考
             </button>
             <button
               type="button"
@@ -415,19 +478,13 @@
         <div class="surface-column study-surface">
           <p id="notice" role="status" class="notice" hidden></p>
           <span id="status" hidden></span><span id="context" hidden></span>
-          <div class="study-thread">
-            <section class="entry" aria-labelledby="agreement-title">
+          <div id="study-receipt-status" hidden>
+            <p id="receipt-message" role="status"></p>
+            <a id="receipt-current" href="#study" hidden>查看当前学习约定</a>
+          </div>
+          <div class="study-thread" id="study-thread">
+            <section class="entry study-goal-card" aria-label="学习目标">
               <h2 id="agreement-title">约个学习时间</h2>
-              <details class="channel-options">
-                <summary><span id="channel">正在读取通知设置</span></summary>
-                <p id="channel-help"></p>
-                <div id="phone-settings" hidden>
-                  <button type="button" id="phone-enable" class="soft" hidden>
-                    在这台设备接收通知
-                  </button>
-                  <p id="phone-hint" class="muted" role="status"></p>
-                </div>
-              </details>
               <p id="loading" class="muted">正在读取约定…</p>
               <form id="create" hidden>
                 <label for="goal">学习目标</label>
@@ -441,7 +498,7 @@
                 <label for="wake">提醒时间</label>
                 <input id="wake" name="wakeAt" type="datetime-local" step="1" required />
                 <details class="options">
-                  <summary>材料与陪伴偏好</summary>
+                  <summary>附上学习材料</summary>
                   <div class="options-body">
                     <label for="material">给看山的材料 <small>选填</small></label>
                     <textarea
@@ -451,29 +508,6 @@
                       maxlength="20000"
                       placeholder="粘贴讲义摘录或作业要求"
                     ></textarea>
-                    <label for="tone">提醒语气</label>
-                    <select id="tone" name="tone">
-                      <option value="gentle">温和一点</option>
-                      <option value="firm">我拖延时，直接一点</option>
-                    </select>
-                    <div class="follow">
-                      <label for="follow"
-                        ><input id="follow" name="follow" type="checkbox" />
-                        没回时可以再问一次</label
-                      >
-                      <label for="gap" id="gap-field"
-                        ><input
-                          id="gap"
-                          name="gap"
-                          type="number"
-                          min="1"
-                          max="1440"
-                          required
-                          value="10"
-                        />
-                        分钟后</label
-                      >
-                    </div>
                   </div>
                 </details>
                 <div class="actions primary-actions">
@@ -484,104 +518,197 @@
                 </div>
               </form>
               <div id="current" hidden>
-                <h3 id="current-goal"></h3>
-                <button type="button" class="soft" id="study-to-course">
-                  把这个目标带进课堂 →
-                </button>
                 <time id="current-time" class="agreed-time"></time>
-                <details class="options current-options">
-                  <summary>约定设置</summary>
-                  <dl class="details">
-                    <div>
-                      <dt>联系渠道</dt>
-                      <dd id="current-channel"></dd>
-                    </div>
-                    <div>
-                      <dt>跟进约定</dt>
-                      <dd id="current-follow"></dd>
-                    </div>
-                  </dl>
-                  <div id="manage" class="actions">
-                    <button
-                      type="button"
-                      class="soft"
-                      id="edit-time"
-                      aria-expanded="false"
-                      aria-controls="reschedule"
-                    >
-                      重新约时间
-                    </button>
-                    <button type="button" class="plain" id="pause">暂停提醒</button>
-                  </div>
-                  <form id="reschedule" hidden>
-                    <label for="new-wake">新的约定时间</label>
-                    <input id="new-wake" type="datetime-local" step="1" required />
-                    <div class="actions">
-                      <button class="solid" type="submit">保存新时间</button>
-                    </div>
-                  </form>
-                </details>
+                <h2 id="current-goal"></h2>
+                <button type="button" class="solid" id="study-to-course">
+                  进入课堂，开始学习 →
+                </button>
               </div>
             </section>
-            <section class="inbox" id="inbox-panel" aria-labelledby="inbox-title" hidden>
-              <h2 id="inbox-title">和看山聊聊</h2>
-              <div id="messages" class="messages" aria-label="最近的对话" tabindex="0"></div>
+            <section class="inbox study-note" id="inbox-panel" aria-labelledby="inbox-title" hidden>
+              <h2 id="inbox-title">起笔便签</h2>
+              <blockquote id="study-guidance"></blockquote>
               <form id="reply">
-                <label class="sr-only" for="reply-text">回看山一句</label>
+                <label class="sr-only" for="reply-text">写下现在最想弄清的第一个问题</label>
                 <div class="composer">
                   <input
                     id="reply-text"
                     required
                     maxlength="2000"
                     autocomplete="off"
-                    placeholder="说说进度，或直接写下第一句"
+                    placeholder="写下现在最想弄清的第一个问题"
                   />
-                  <button class="solid" type="submit">发送</button>
+                  <button class="plain" type="submit">发送</button>
                 </div>
               </form>
+              <details id="messages-history" hidden>
+                <summary>往来便签</summary>
+                <div id="messages" class="messages" aria-label="往来便签" tabindex="0"></div>
+              </details>
             </section>
-            <details class="support" id="draft-panel" hidden>
-              <summary>
-                <span id="draft-title">学习草稿</span><time id="draft-time" class="muted"></time>
-              </summary>
-              <div class="sheet">
-                <h3 id="draft-name" hidden></h3>
-                <p id="draft-body">看山备好的材料会留在这里。</p>
-              </div>
-              <form id="writing" hidden>
-                <label for="writing-text">写下我的第一笔</label>
-                <textarea
-                  id="writing-text"
-                  maxlength="2000"
-                  rows="3"
-                  required
-                  placeholder="写下自己的第一步，可以回来接着写。"
-                ></textarea>
-                <p class="muted writing-help">在纸上写也可以，给同桌回一句进展就好。</p>
-                <div id="writing-conflict" class="conflict" hidden>
-                  <p role="status">有一份新版本。你的输入仍在框中，可以对照后合并。</p>
-                  <p id="writing-latest"></p>
-                  <div class="actions">
-                    <button class="soft" id="writing-merge" type="button">
-                      保留输入，继续合并
-                    </button>
-                    <button class="plain" id="writing-load" type="button">
-                      用最新内容替换输入
-                    </button>
+            <div class="study-archive">
+              <details class="support" id="draft-panel" hidden>
+                <summary>
+                  <span id="draft-title">学习草稿</span><time id="draft-time" class="muted"></time>
+                </summary>
+                <div class="sheet">
+                  <h3 id="draft-name" hidden></h3>
+                  <p id="draft-body">看山备好的材料会留在这里。</p>
+                </div>
+                <form id="writing" hidden>
+                  <label for="writing-text">写下我的第一笔</label>
+                  <textarea
+                    id="writing-text"
+                    maxlength="2000"
+                    rows="3"
+                    required
+                    placeholder="写下自己的第一步，可以回来接着写。"
+                  ></textarea>
+                  <p class="muted writing-help">在纸上写也可以，给同桌回一句进展就好。</p>
+                  <div id="writing-conflict" class="conflict" hidden>
+                    <p role="status">有一份新版本。你的输入仍在框中，可以对照后合并。</p>
+                    <p id="writing-latest"></p>
+                    <div class="actions">
+                      <button class="soft" id="writing-merge" type="button">
+                        保留输入，继续合并
+                      </button>
+                      <button class="plain" id="writing-load" type="button">
+                        用最新内容替换输入
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div class="actions">
-                  <button class="solid" id="writing-save" type="submit">保存我的内容</button
-                  ><span id="writing-status" class="muted" role="status"></span>
-                </div>
-              </form>
-            </details>
-            <details class="support" id="journal-panel" hidden>
-              <summary id="journal-title">同桌的工作记录</summary>
-              <ol id="events" class="events"></ol>
-            </details>
+                  <div class="actions">
+                    <button class="plain" id="writing-save" type="submit">保存我的内容</button
+                    ><span id="writing-status" class="muted" role="status"></span>
+                  </div>
+                </form>
+              </details>
+              <details class="support" id="journal-panel" hidden>
+                <summary id="journal-title">同桌的工作记录</summary>
+                <ol id="events" class="events"></ol>
+              </details>
+            </div>
           </div>
         </div>
+        <dialog
+          id="study-settings-sheet"
+          class="study-settings-sheet"
+          aria-labelledby="study-settings-title"
+        >
+          <header class="study-sheet-header">
+            <h2 id="study-settings-title">约定设置</h2>
+            <button
+              type="button"
+              id="study-settings-close"
+              class="study-icon-button"
+              aria-label="关闭设置"
+              autofocus
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </header>
+          <div class="study-sheet-body">
+            <p id="study-settings-notice" role="status" hidden></p>
+            <section
+              class="study-setting-group"
+              id="study-settings-current"
+              aria-labelledby="study-current-settings-title"
+              hidden
+            >
+              <h3 id="study-current-settings-title">本次约定</h3>
+              <dl class="details">
+                <div>
+                  <dt>联系渠道</dt>
+                  <dd id="current-channel"></dd>
+                </div>
+                <div>
+                  <dt>跟进约定</dt>
+                  <dd id="current-follow"></dd>
+                </div>
+              </dl>
+              <div id="manage" class="actions">
+                <button
+                  type="button"
+                  class="soft"
+                  id="edit-time"
+                  aria-expanded="false"
+                  aria-controls="reschedule"
+                >
+                  重新约时间
+                </button>
+                <button type="button" class="plain" id="pause">暂停提醒</button>
+              </div>
+              <form id="reschedule" hidden>
+                <label for="new-wake">新的约定时间</label>
+                <input id="new-wake" type="datetime-local" step="1" required />
+                <button class="soft" type="submit">保存新时间</button>
+              </form>
+            </section>
+            <section
+              class="study-setting-group"
+              id="study-settings-create"
+              aria-labelledby="study-create-settings-title"
+              hidden
+            >
+              <h3 id="study-create-settings-title">陪伴偏好</h3>
+              <label for="tone">提醒语气</label>
+              <select id="tone" name="tone" form="create">
+                <option value="gentle">温和一点</option>
+                <option value="firm">我拖延时，直接一点</option>
+              </select>
+              <div class="follow">
+                <label for="follow"
+                  ><input
+                    id="follow"
+                    name="follow"
+                    type="checkbox"
+                    form="create"
+                  />没回时可以再问一次</label
+                >
+                <label for="gap" id="gap-field"
+                  ><input
+                    id="gap"
+                    name="gap"
+                    form="create"
+                    type="number"
+                    aria-label="再次提醒前的分钟数"
+                    min="1"
+                    max="1440"
+                    required
+                    value="10"
+                  />
+                  分钟后</label
+                >
+              </div>
+            </section>
+            <section class="study-setting-group" aria-labelledby="study-device-title">
+              <h3 id="study-device-title">手机通知</h3>
+              <p id="channel">正在读取通知设置</p>
+              <p id="channel-help"></p>
+              <div id="phone-settings" hidden>
+                <button type="button" id="phone-enable" class="soft" hidden>
+                  在这台设备接收通知
+                </button>
+                <p id="phone-hint" class="muted" role="status"></p>
+              </div>
+            </section>
+            <section class="study-setting-group" aria-labelledby="study-model-title">
+              <h3 id="study-model-title">模型</h3>
+              <p id="study-model-status">正在连接</p>
+            </section>
+          </div>
+        </dialog>
       </section>
     </main>
   </body>

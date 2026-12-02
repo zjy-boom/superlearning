@@ -59,7 +59,7 @@ export function appendToolsAndSources(parent, message) {
     const trace = node('details', '', 'course-trace');
     trace.append(node('summary', '工具记录 · ' + message.toolCalls.length));
     const lines = node('ul');
-    const kinds = { document: '课件', mcp: 'MCP', cli: 'CLI' };
+    const kinds = { document: '课件', mcp: 'MCP', cli: 'CLI', agreement: '约定' };
     for (const call of message.toolCalls) {
       const item = node('li');
       item.append(
@@ -73,14 +73,16 @@ export function appendToolsAndSources(parent, message) {
     parent.append(trace);
   }
   if (message.sources?.length) {
+    const disclosure = node('details', '', 'course-source-list');
+    disclosure.append(node('summary', '查阅原文 · ' + message.sources.length + ' 处'));
     const refs = node('div', '', 'course-refs');
-    refs.append(node('strong', '查阅原文'));
     for (const source of message.sources) {
       refs.append(
         link(source.name + ' · ' + source.label, documentHash(source.documentId, source.index)),
       );
     }
-    parent.append(refs);
+    disclosure.append(refs);
+    parent.append(disclosure);
   }
 }
 

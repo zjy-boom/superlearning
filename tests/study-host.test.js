@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,27 @@ async function fixture(t, options = {}) {
     },
   };
 }
+
+test('reopened, replayed and continued threads show safe text for a historical assistant protocol leak', async (t) => {
+  const f = await fixture(t);
+  const userText = '请解释这个原样引用的标记 <｜｜DSML｜｜invoke>';
+  const request = { text: userText, requestId: 'old-chat' };
+  const initialChat = await f.host.chat(request);
+  const file = path.join(f.dir, 'state.json');
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  saved.chats[0].messages[1].text =
+    '<｜｜DSML｜｜function_calls><｜｜DSML｜｜invoke name="document_read">opaque-document-id</｜｜DSML｜｜invoke></｜｜DSML｜｜function_calls>';
+  await writeFile(file, JSON.stringify(saved));
+  await f.restart();
+  const thread = f.host.chats()[0];
+  assert.equal(thread.messages[0].text, userText);
+  assert.doesNotMatch(thread.messages[1].text, /DSML|opaque-document-id/);
+  assert.ok(thread.messages[1].text.trim());
+  const replay = await f.host.chat(request);
+  assert.deepEqual(replay, thread);
+  const next = await f.host.chat({ id: initialChat.id, text: '接着说' });
+  assert.deepEqual(next.messages.slice(0, 2), thread.messages);
+});
 
 test('with the desk closed, the host prepares a real file and recovers the same wake without duplication', async (t) => {
   const f = await fixture(t);

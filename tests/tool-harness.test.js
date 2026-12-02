@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { runToolTurn } from '../server/tool-harness.js';
+import { runToolTurn, supportsDeepThinking } from '../server/tool-harness.js';
 
 const model = {
   MODEL_NAME: 'test',
@@ -40,6 +40,134 @@ const fnCall = (id, name, args) => ({
   function: { name, arguments: JSON.stringify(args) },
 });
 const modelResponse = (message) => Response.json({ choices: [{ message }] });
+
+const deepSeek = {
+  ...model,
+  MODEL_BASE_URL: 'https://api.deepseek.com/v1',
+  MODEL_NAME: 'deepseek-flash',
+};
+
+test('DeepSeek thinking follows the requested mode and preserves the defaults of existing clients', async (t) => {
+  const requests = [];
+  const stages = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return modelResponse({ content: '按定义分两步说明。', reasoning_content: '先确认定义。' });
+  });
+  for (const mode of [true, false, undefined]) {
+    const answer = await runToolTurn({
+      input: '解释一下',
+      env: deepSeek,
+      deepThinking: mode,
+      onProgress: (stage) => stages.push(stage),
+    });
+    assert.equal(answer.thinking?.text, mode ? '先确认定义。' : undefined);
+    if (mode) assert.ok(answer.thinking.elapsedMs >= 0);
+  }
+  assert.deepEqual(
+    requests.map((r) => r.thinking?.type),
+    ['enabled', 'disabled', undefined],
+  );
+  assert.equal(requests[0].reasoning_effort, 'high');
+  assert.ok(requests[0].max_tokens > requests[1].max_tokens);
+  assert.equal(stages.filter((stage) => stage === 'thinking').length, 1);
+  assert.equal(supportsDeepThinking(deepSeek), true);
+  assert.equal(supportsDeepThinking({ ...deepSeek, MODEL_API_KEY: '' }), false);
+  assert.equal(
+    supportsDeepThinking({ ...deepSeek, MODEL_BASE_URL: 'https://api.deepseek.com.example.com' }),
+    false,
+  );
+  await runToolTurn({ input: '解释', env: model, deepThinking: true });
+  assert.equal(requests.at(-1).thinking, undefined);
+  assert.equal(requests.at(-1).reasoning_effort, undefined);
+  await runToolTurn({
+    input: '解释',
+    env: { ...deepSeek, MODEL_NAME: 'deepseek-reasoner' },
+    deepThinking: false,
+  });
+  assert.equal(requests.at(-1).model, 'deepseek-flash');
+  assert.equal(requests.at(-1).thinking.type, 'disabled');
+});
+
+test('deep attachment follow-ups retain tool-turn reasoning within the request and show only reasoning for accepted prose', async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    if (requests.length === 1)
+      return modelResponse({
+        reasoning_content: 'tool-routing-private',
+        tool_calls: [fnCall('source', 'document_read', { documentId: 'allowed', index: 2 })],
+      });
+    if (requests.length === 2)
+      return Response.json({
+        choices: [
+          {
+            finish_reason: 'length',
+            message: { content: '握手', reasoning_content: '核对原文。' },
+          },
+        ],
+      });
+    return modelResponse({ content: '三次。', reasoning_content: '补充次数。' });
+  });
+  const answer = await runToolTurn({
+    input: '再讲讲',
+    env: deepSeek,
+    deepThinking: true,
+    ...attached,
+    history: [
+      { role: 'user', text: '之前的问题' },
+      { role: 'assistant', text: '上次的解释', thinking: { text: 'previous-private' } },
+    ],
+  });
+  assert.equal(answer.text, '握手三次。');
+  assert.equal(answer.thinking.text, '核对原文。\n\n补充次数。');
+  assert.equal(answer.sources[0].index, 2);
+  assert.ok(requests.every((r) => r.thinking.type === 'enabled' && r.max_tokens >= 8192));
+  assert.match(JSON.stringify(requests[0].messages), /上次的解释/);
+  assert.ok(requests[0].messages.every((m) => m.role !== 'assistant'));
+  assert.match(JSON.stringify(requests[1].messages), /tool-routing-private/);
+  assert.equal(requests[2].tools, undefined);
+  assert.doesNotMatch(JSON.stringify(requests), /previous-private/);
+  assert.doesNotMatch(JSON.stringify(answer), /tool-routing-private|previous-private/);
+});
+
+test('deep thinking has a bounded Unicode-safe display and ignores missing or malformed provider reasoning', async (t) => {
+  let reason = '🦊'.repeat(10000);
+  t.mock.method(globalThis, 'fetch', async () =>
+    modelResponse({ content: '答复。', reasoning_content: reason }),
+  );
+  const ask = () => runToolTurn({ input: '解释', env: deepSeek, deepThinking: true });
+  const answer = await ask();
+  assert.ok(answer.thinking.text.length < reason.length);
+  assert.ok(reason.startsWith(answer.thinking.text));
+  assert.equal(answer.thinking.text.isWellFormed(), true);
+  assert.equal(answer.thinking.truncated, true);
+  for (reason of [undefined, '<tool_calls>discard</tool_calls>']) {
+    const reply = await ask();
+    assert.equal(reply.thinking?.text, undefined);
+    assert.ok(reply.thinking.elapsedMs >= 0);
+  }
+  const local = await runToolTurn({ input: '/stats 1 2', env: deepSeek, deepThinking: true });
+  assert.equal(local.thinking, undefined);
+});
+
+test('invalid model replies and changed memory cannot leave thinking attached to a fallback', async (t) => {
+  const secret = 'discard-this-reasoning';
+  let text = '<tool_calls>incorrect</tool_calls>',
+    revision = 1;
+  t.mock.method(globalThis, 'fetch', async () => {
+    revision++;
+    return modelResponse({ content: text, reasoning_content: secret });
+  });
+  const ask = (memory) =>
+    runToolTurn({ input: '讲一下', env: deepSeek, deepThinking: true, memory });
+  assert.doesNotMatch(JSON.stringify(await ask()), new RegExp(secret));
+  text = '答复。';
+  const makeRef = () => ({ id: 'r', revision, text: '背景' });
+  const result = await ask({ recall: () => [makeRef()], list: () => [makeRef()] });
+  assert.equal(result.memoryAction, 'changed');
+  assert.equal(result.thinking, undefined);
+});
 
 test('numbered requests select the right kind of attachment and clarify ambiguous files', async () => {
   const docs = [
@@ -153,6 +281,336 @@ test('an unbounded model tool loop is stopped, and unknown functions cannot exec
   assert.match(response.text, /上限/);
   assert.equal(response.toolCalls, undefined);
   assert.ok(turns <= 5);
+});
+test('a whole-document opinion reaches the model with the body and ending on its first request', async (t) => {
+  const paragraphs = ['立项书', '学生在手机上先写一句', '桌面接力是下一步'];
+  const doc = { id: 'a', name: '项目.docx', kind: 'docx' };
+  const units = paragraphs.map((_, i) => ({ index: i + 1, label: '第 ' + (i + 1) + ' 段' }));
+  const service = {
+    get: () => ({ ...doc, units }),
+    read: (_id, index) => ({
+      documentId: doc.id,
+      name: doc.name,
+      ...units[index - 1],
+      text: paragraphs[index - 1],
+    }),
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return modelResponse({ content: '手机起笔很具体。桌面接力还应交代草稿打开的位置。' });
+  });
+  const answer = await runToolTurn({
+    input: '你觉得这个文档怎么样？',
+    env: model,
+    documents: service,
+    documentIds: [doc.id],
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].tools, undefined);
+  const evidence = requests[0].messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => m.content)
+    .join('\n');
+  assert.match(evidence, /学生在手机上先写一句/);
+  assert.match(evidence, /桌面接力是下一步/);
+  assert.deepEqual(
+    answer.sources.map((s) => s.index),
+    [1, 2, 3],
+  );
+  assert.match(answer.text, /草稿打开的位置/);
+});
+test('an oversized follow-up batch gets a final answer using successful reads', async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (!body.tools) return modelResponse({ content: '讲义中说握手需要三次（第 2 张）。' });
+    const count = requests.length === 1 ? 3 : 4;
+    return modelResponse({
+      tool_calls: Array.from({ length: count }, (_, i) =>
+        fnCall('read-' + i, 'document_read', { documentId: 'allowed', index: 2 }),
+      ),
+    });
+  });
+  const answer = await runToolTurn({ input: '握手需要几次？', env: model, ...attached });
+  assert.equal(requests.length, 3);
+  assert.equal(requests.at(-1).tools, undefined);
+  assert.equal(requests.at(-1).messages.filter((m) => m.role === 'tool').length, 3);
+  assert.equal(answer.toolCalls.length, 3);
+  assert.match(answer.text, /讲义中说握手需要三次/);
+});
+test('a repeated length cutoff keeps the exact visible prefix once and marks it for continuation', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      choices: [
+        { finish_reason: 'length', message: { content: '三次握手的例子清楚。建议补充的地方是，' } },
+      ],
+    }),
+  );
+  const answer = await runToolTurn({ input: '总结这个文档', env: model, ...attached });
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(answer.text, '三次握手的例子清楚。建议补充的地方是，');
+  assert.equal(answer.incomplete, true);
+  assert.equal(answer.incompleteReason, 'length');
+});
+test('an indirect follow-up continues a cut-off tool-grounded answer, without repeating tools or private fields', async (t) => {
+  const requests = [];
+  const initial = '目前能证明的是系统能运行，还不能证明它';
+  t.mock.method(globalThis, 'fetch', async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    requests.push(body);
+    if (requests.length === 1)
+      return modelResponse({
+        reasoning_content: 'private-provider-state',
+        tool_calls: [fnCall('source', 'document_read', { documentId: 'allowed', index: 2 })],
+      });
+    if (requests.length === 2)
+      return Response.json({
+        choices: [
+          {
+            finish_reason: 'length',
+            message: { content: initial, reasoning_content: 'hidden-final-state' },
+          },
+        ],
+      });
+    return Response.json({
+      choices: [
+        { finish_reason: 'stop', message: { content: '还不能证明它能帮助学生开始学习。' } },
+      ],
+    });
+  });
+  const answer = await runToolTurn({ input: '那你再来一次', env: model, ...attached });
+  assert.equal(answer.text, initial + '能帮助学生开始学习。');
+  assert.deepEqual(answer.generation, { finishReasons: ['length', 'stop'] });
+  assert.equal(answer.incomplete, undefined);
+  assert.equal(answer.toolCalls.length, 1);
+  assert.equal(answer.sources[0].index, 2);
+  assert.equal(
+    requests[1].messages.find((m) => m.role === 'assistant').reasoning_content,
+    'private-provider-state',
+  );
+  assert.equal(requests[2].tools, undefined);
+  assert.match(JSON.stringify(requests[2].messages), /握手需要三次/);
+  assert.doesNotMatch(
+    JSON.stringify(requests[2].messages),
+    /private-provider-state|hidden-final-state|tool_calls/,
+  );
+  assert.doesNotMatch(JSON.stringify(answer), /private-provider-state|hidden-final-state/);
+});
+test('manual continuation of a legacy partial uses saved prose and selected sources without repeating the old answer', async (t) => {
+  let request;
+  t.mock.method(globalThis, 'fetch', async (_url, opts) => {
+    request = JSON.parse(opts.body);
+    return modelResponse({ content: '还不能证明它能改善学习。' });
+  });
+  const answer = await runToolTurn({
+    input: '继续刚才未完成的回答，从中断处接着说。',
+    history: [
+      { role: 'user', text: '评价项目' },
+      { role: 'assistant', text: '当前证据还不能证明它' },
+    ],
+    ...attached,
+    env: model,
+  });
+  assert.equal(request.tools, undefined);
+  assert.match(JSON.stringify(request.messages), /当前证据还不能证明它/);
+  assert.match(JSON.stringify(request.messages), /握手需要三次/);
+  assert.equal(answer.text, '能改善学习。');
+});
+test('a clean stop is never guessed from punctuation, while hard cutoffs are visible', async (t) => {
+  let reason = 'stop',
+    content = '正文'.repeat(6001);
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      choices: [
+        {
+          finish_reason: reason,
+          message: { content },
+        },
+      ],
+    }),
+  );
+  let answer = await runToolTurn({ input: '写文章', env: model });
+  assert.deepEqual(answer.generation, { finishReasons: ['stop'] });
+  assert.equal(answer.text, content);
+  assert.equal(answer.incomplete, undefined);
+  content = '不知道它';
+  reason = 'insufficient_system_resource';
+  answer = await runToolTurn({ input: '为什么', env: model });
+  assert.equal(answer.text, content);
+  assert.equal(answer.incompleteReason, 'interrupted');
+  content = '正常结尾可以没有句号';
+  reason = 'stop';
+  answer = await runToolTurn({ input: '为什么', env: model });
+  assert.equal(answer.incomplete, undefined);
+  reason = 'content_filter';
+  content = '';
+  answer = await runToolTurn({ input: '为什么', env: model });
+  assert.equal(answer.incomplete, undefined);
+  assert.equal(fetch.mock.callCount(), 4);
+  for (reason of [undefined, 'unknown-private-provider-value']) {
+    content = '回答。';
+    answer = await runToolTurn({ input: '再说一遍', env: model });
+    assert.equal(answer.generation, undefined);
+  }
+});
+test('host text bounds report only actual cuts and keep valid Unicode', async (t) => {
+  let content = 'a'.repeat(32000);
+  t.mock.method(globalThis, 'fetch', async () => modelResponse({ content }));
+  const atLimit = await runToolTurn({ input: '列出记录', env: model });
+  assert.equal(atLimit.text, content);
+  assert.equal(atLimit.incomplete, undefined);
+  content = 'a'.repeat(31999) + '🌳结尾';
+  const clipped = await runToolTurn({ input: '列出记录', env: model });
+  assert.equal(clipped.text, content.slice(0, 31999));
+  assert.equal(clipped.incompleteReason, 'size');
+});
+test('a reasoning-only length cutoff or truncated tool request can recover without executing any inferred action', async (t) => {
+  let mode = 'thinking',
+    calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url, opts) => {
+    if (++calls % 2)
+      return Response.json({
+        choices: [
+          {
+            finish_reason: 'length',
+            message:
+              mode === 'thinking'
+                ? { reasoning_content: 'private', content: '' }
+                : { content: null, tool_calls: [fnCall('x', 'schedule_study_reminder', {})] },
+          },
+        ],
+      });
+    const payload = JSON.parse(opts.body);
+    assert.equal(payload.tools, undefined);
+    assert.doesNotMatch(JSON.stringify(payload), /private|schedule_study_reminder/);
+    return modelResponse({ content: '这里是一句完整的说明。' });
+  });
+  for (mode of ['thinking', 'tool']) {
+    const reply = await runToolTurn({ input: '再说一遍', env: model });
+    assert.equal(reply.text, '这里是一句完整的说明。');
+    assert.equal(reply.toolCalls, undefined);
+  }
+  assert.equal(calls, 4);
+});
+test('a failed automatic continuation preserves partial Markdown without exposing internal output', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () =>
+    ++calls === 1
+      ? Response.json({
+          choices: [
+            { finish_reason: 'length', message: { content: '## 第一部分\n\n**还不能证明它' } },
+          ],
+        })
+      : modelResponse({ content: '<｜｜DSML｜｜calls>private</｜｜DSML｜｜calls>' }),
+  );
+  const answer = await runToolTurn({ input: '详细说一说', env: model });
+  assert.equal(answer.text, '## 第一部分\n\n**还不能证明它');
+  assert.equal(answer.incomplete, true);
+  assert.equal(calls, 2);
+});
+test('an attached project opinion gets real excerpts and a clean prose-only request', async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return modelResponse({ content: '项目用三次握手说明了步骤。建议补上验证方法。' });
+  });
+  const answer = await runToolTurn({ input: '你觉得这个项目怎么样？', env: model, ...attached });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].tools, undefined);
+  assert.doesNotMatch(requests[0].messages[0].content, /document_read|documentId/);
+  assert.match(requests[0].messages.map((m) => m.content).join('\n'), /握手需要三次/);
+  assert.deepEqual(
+    answer.toolCalls.map((tool) => tool.name),
+    ['document_read'],
+  );
+  assert.match(answer.text, /验证方法/);
+});
+const rawInvocation =
+  '<｜｜DSML｜｜calls>\n<｜｜DSML｜｜invoke name="schedule_study_reminder">\n<｜｜DSML｜｜parameter name="goal" string="true">内部标记</｜｜DSML｜｜parameter>\n</｜｜DSML｜｜invoke>\n</｜｜DSML｜｜calls>';
+test('an inline provider invocation and a historical leak never reach the final answer or the next prompt', async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return modelResponse({
+      content: requests.length === 1 ? rawInvocation : '补充握手失败的例子，读者会更容易理解。',
+    });
+  });
+  const answer = await runToolTurn({
+    input: '那还能怎么改？',
+    env: model,
+    ...attached,
+    history: [
+      { role: 'user', text: '评价一下项目' },
+      { role: 'assistant', text: rawInvocation },
+    ],
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].tools, undefined);
+  assert.doesNotMatch(JSON.stringify(requests), /DSML|内部标记/);
+  assert.match(requests[1].messages.map((m) => m.content).join('\n'), /握手需要三次/);
+  assert.deepEqual(
+    answer.toolCalls.map((tool) => tool.name),
+    ['document_read'],
+  );
+  assert.equal(answer.reminderProposal, undefined);
+  assert.match(answer.text, /握手失败/);
+});
+test('a provider repeating inline invocations gets one retry and a readable failure', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return modelResponse({ content: rawInvocation });
+  });
+  const answer = await runToolTurn({ input: '帮我想想', env: model });
+  assert.equal(calls, 2);
+  assert.doesNotMatch(answer.text, /DSML|schedule_study_reminder/);
+  assert.match(answer.text, /重试|再发/);
+  assert.equal(answer.toolCalls, undefined);
+});
+test('even a provider emitting formal tool calls during a review-only answer cannot schedule anything', async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    return modelResponse(
+      attempts === 1
+        ? {
+            tool_calls: [fnCall('ignored', 'schedule_study_reminder', {})],
+          }
+        : { content: '可以补充说明握手的验证步骤。' },
+    );
+  });
+  const answer = await runToolTurn({ input: '评价这个项目', env: model, ...attached });
+  assert.equal(attempts, 2);
+  assert.deepEqual(
+    answer.toolCalls.map((t) => t.name),
+    ['document_read'],
+  );
+  assert.match(answer.text, /验证步骤/);
+});
+test('a follow-up critique is grounded even when the model tries to answer without reading inherited files', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push(body);
+    return modelResponse({
+      content: body.tools ? '原文肯定有十一处问题。' : '先为三次握手补一张时序图。',
+    });
+  });
+  const answer = await runToolTurn({
+    input: '那我先改哪两处？',
+    env: model,
+    ...attached,
+    history: [
+      { role: 'user', text: '你觉得这个项目怎么样？', documentIds: ['allowed'] },
+      { role: 'assistant', text: '可以加强解释。' },
+    ],
+  });
+  assert.match(answer.text, /补一张时序图/);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)), /十一处/);
+  assert.match(JSON.stringify(calls.at(-1).messages), /握手需要三次/);
+  assert.equal(answer.toolCalls.length, 1);
 });
 test('empty search hits cannot substantiate a claim; a separate CLI result survives an attachment', async (t) => {
   let mode = 'miss',

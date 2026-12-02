@@ -5,6 +5,7 @@ import { createAgreement, decideReply, prepareDraft } from './study-policy.js';
 import { chooseInvitation } from './study-planner.js';
 import { interpretMessage } from './study-dialogue.js';
 import { modelConfigured } from './coach.js';
+import { supportsDeepThinking } from './tool-harness.js';
 import { chatAnswer, editSkills, listSkills } from './skills.js';
 import { createLessonService } from './lesson.js';
 import { editNotebook, getNotebook, listNotebooks } from './notebooks.js';
@@ -13,6 +14,8 @@ import { openObsidianSync } from './obsidian-sync.js';
 import { openCourseDocuments } from './course-documents.js';
 import { openMemoryStore } from './memory.js';
 import { currentReferences } from './memory-chat.js';
+import { visibleAssistantText } from './model-output.js';
+import { commitChatReminder, confirmationReply } from './chat-agreement.js';
 import { listProjects, editProjects, placeItem } from './projects.js';
 import { changeTime, emptyTime } from './study-time.js';
 
@@ -34,6 +37,14 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const copy = (value) => structuredClone(value);
 const event = (s, at, label) => s.events.push({ id: randomUUID(), at, label });
 const message = (s, at, role, text) => s.messages.push({ id: randomUUID(), at, role, text });
+
+function chatForDisplay(thread) {
+  const view = copy(thread);
+  for (const entry of view.messages) {
+    if (entry.role === 'assistant') entry.text = visibleAssistantText(entry.text);
+  }
+  return view;
+}
 
 async function replaceFile(file, data) {
   const temp = file + '.writing';
@@ -81,7 +92,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
   }
   let queue = Promise.resolve();
   let channel = null;
-  let answering = false;
+  let answering;
   let ticking = false;
   let delivering = false;
   const improving = new Set();
@@ -202,56 +213,57 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     });
     return applied;
   }
+  function installAgreement(s, input) {
+    if (s.agreement && s.agreement.status !== 'closed')
+      throw fail(409, '已有进行中的约定，可以改约或结束。');
+    const at = now();
+    let agreement;
+    try {
+      agreement = createAgreement(input, at);
+    } catch (error) {
+      throw fail(400, error.message);
+    }
+    if (input.source != null) {
+      if (input.exercise != null) throw fail(400, '一次约定只能关联一处课件或一道练习。');
+      const { documentId, index, label, name } = documents.read(
+        input.source.documentId,
+        input.source.index,
+      );
+      agreement.source = { documentId, index, label, name };
+    }
+    if (input.exercise != null) {
+      const book = s.notebooks?.find((n) => n.id === input.exercise.notebookId);
+      const section = book?.sections.find((s) => s.id === input.exercise.sectionId);
+      if (!section) throw fail(404, '这道练习不在当前工作区。');
+      agreement.exercise = { notebookId: book.id, sectionId: section.id };
+      agreement.exercisePrompt = section.quiz.prompt;
+    }
+    if (s.agreement)
+      s.history.push({
+        agreement: s.agreement,
+        messages: s.messages,
+        events: s.events,
+        draft: s.draft,
+      });
+    s.agreement = {
+      ...agreement,
+      id: randomUUID(),
+      version: 1,
+      status: 'scheduled',
+      writing: '',
+      writingRevision: 0,
+    };
+    s.events = [];
+    s.messages = [];
+    s.lastStop = '';
+    s.round = 0;
+    s.draft = null;
+    s.pending = [];
+    s.nextWake = agreement.wakeAt;
+    event(s, at, '已记下目标和本次联系约定');
+  }
   async function create(input) {
-    await update((s) => {
-      if (s.agreement && s.agreement.status !== 'closed')
-        throw fail(409, '已有进行中的约定，可以改约或结束。');
-      const at = now();
-      let agreement;
-      try {
-        agreement = createAgreement(input, at);
-      } catch (error) {
-        throw fail(400, error.message);
-      }
-      if (input.source != null) {
-        if (input.exercise != null) throw fail(400, '一次约定只能关联一处课件或一道练习。');
-        const { documentId, index, label, name } = documents.read(
-          input.source.documentId,
-          input.source.index,
-        );
-        agreement.source = { documentId, index, label, name };
-      }
-      if (input.exercise != null) {
-        const book = s.notebooks?.find((n) => n.id === input.exercise.notebookId);
-        const section = book?.sections.find((s) => s.id === input.exercise.sectionId);
-        if (!section) throw fail(404, '这道练习不在当前工作区。');
-        agreement.exercise = { notebookId: book.id, sectionId: section.id };
-        agreement.exercisePrompt = section.quiz.prompt;
-      }
-      if (s.agreement)
-        s.history.push({
-          agreement: s.agreement,
-          messages: s.messages,
-          events: s.events,
-          draft: s.draft,
-        });
-      s.agreement = {
-        ...agreement,
-        id: randomUUID(),
-        version: 1,
-        status: 'scheduled',
-        writing: '',
-        writingRevision: 0,
-      };
-      s.events = [];
-      s.messages = [];
-      s.lastStop = '';
-      s.round = 0;
-      s.draft = null;
-      s.pending = [];
-      s.nextWake = agreement.wakeAt;
-      event(s, at, '已记下目标和本次联系约定');
-    });
+    await update((s) => installAgreement(s, input));
     return snapshot();
   }
   async function reschedule(when) {
@@ -641,10 +653,24 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       await update((s) => editSkills(s, data));
       return listSkills(state, env);
     },
-    chats: () => copy(state.chats || []),
-    async chat({ id, text, skillId, location, documentIds, requestId = randomUUID() }) {
+    chats: () => (state.chats || []).map(chatForDisplay),
+    async chat(
+      {
+        id,
+        text,
+        skillId,
+        location,
+        documentIds,
+        timeZone,
+        deepThinking,
+        requestId = randomUUID(),
+      },
+      onProgress,
+    ) {
       if (typeof text !== 'string' || !text.trim() || text.length > 4000)
         throw fail(400, '请输入 1 至 4000 字。');
+      if (deepThinking !== undefined && typeof deepThinking !== 'boolean')
+        throw fail(400, '深度思考选项无效。');
       if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(requestId))
         throw fail(400, '无效的消息编号。');
       const value = text.trim();
@@ -657,6 +683,8 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             location?.projectId ?? null,
             location?.folderId ?? null,
             documentIds ?? null,
+            ...(timeZone !== undefined ? [timeZone] : []),
+            ...(deepThinking !== undefined ? [{ deepThinking }] : []),
           ]),
         )
         .digest('hex');
@@ -664,16 +692,22 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         const previous = chat.messages.find((m) => m.role === 'user' && m.requestId === requestId);
         if (!previous) continue;
         if (previous.requestDigest !== digest) throw fail(409, '这条消息编号已用于其他内容。');
-        return copy(chat);
+        return chatForDisplay(chat);
       }
-      if (answering) throw fail(429, '还有一条消息正在处理。');
+      if (answering) {
+        if (answering.requestId !== requestId) throw fail(429, '还有一条消息正在处理。');
+        if (answering.digest !== digest) throw fail(409, '这条消息编号已用于其他内容。');
+        onProgress?.('accepted');
+        return answering.response;
+      }
       const thread = id && state.chats?.find((c) => c.id === id);
       if (id && !thread) throw fail(404, '这段对话不存在。');
-      let selected =
-        documentIds === undefined
-          ? thread?.messages.findLast((m) => m.role === 'user' && Array.isArray(m.documentIds))
-              ?.documentIds || []
-          : documentIds;
+      if (deepThinking && !supportsDeepThinking(env))
+        throw fail(409, '当前模型无法启用深度思考，请关闭开关后重试。');
+      const previousIds =
+        thread?.messages.findLast((m) => m.role === 'user' && Array.isArray(m.documentIds))
+          ?.documentIds || [];
+      let selected = documentIds === undefined ? previousIds : documentIds;
       if (
         !Array.isArray(selected) ||
         selected.length > 4 ||
@@ -690,6 +724,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         }
       }
       selected = attachments.map((item) => item.id);
+      const added = attachments.filter((item) => !previousIds.includes(item.id));
       if (!thread && (state.chats?.length || 0) >= 100)
         throw fail(409, '工作区已达到 100 段对话上限。');
       if ((thread?.messages.length || 0) >= 200) throw fail(409, '请新建对话继续。');
@@ -704,22 +739,44 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       if (!thread && location !== undefined)
         placeItem({ projectTree: copy(state.projectTree) }, 'chat', key, location);
       const active = state.agreement;
-      answering = true;
+      const zone = timeZone ?? active?.timeZone ?? 'Asia/Singapore';
       try {
-        let result = await chatAnswer({
-          text: value,
-          memory,
-          requestId,
-          sourceChatId: key,
-          pauseForThisWake: (scope) => pauseFromChat(requestId, digest, active, scope),
-          documents,
-          documentIds: selected,
-          history: thread?.messages || [],
-          env,
-          skillId,
-          state,
-        });
+        if (typeof zone !== 'string' || !zone || zone.length > 100) throw Error();
+        new Intl.DateTimeFormat('zh-CN', { timeZone: zone });
+      } catch {
+        throw fail(400, '请选择有效的时区。');
+      }
+      async function answer() {
+        let result =
+          (skillId == null && confirmationReply(value, thread?.messages.at(-1))) ||
+          (await chatAnswer({
+            text: value,
+            reminder: {
+              timeZone: zone,
+              now: now(),
+              channel: channel?.type || (channel ? 'telegram' : 'desk'),
+            },
+            memory,
+            requestId,
+            sourceChatId: key,
+            pauseForThisWake: (scope) => pauseFromChat(requestId, digest, active, scope),
+            documents,
+            documentIds: selected,
+            history: thread?.messages || [],
+            env,
+            skillId,
+            state,
+            deepThinking,
+            onProgress,
+          }));
         await update((s) => {
+          if (result.reminderRequest) {
+            result = commitChatReminder(s, result.reminderRequest, result.replaceTarget, {
+              now,
+              install: installAgreement,
+              channel,
+            });
+          }
           if (result.memoryRefs?.length && !memoryIsCurrent(result.memoryRefs)) {
             result = {
               role: 'assistant',
@@ -740,9 +797,11 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
               text: value,
               requestId,
               requestDigest: digest,
-              ...(documentIds !== undefined || selected.length
-                ? { documentIds: selected, attachments }
+              ...(deepThinking !== undefined ? { deepThinking } : {}),
+              ...(documentIds !== undefined || selected.length || previousIds.length
+                ? { documentIds: selected }
                 : {}),
+              ...(added.length ? { attachments: added } : {}),
             },
             result,
           );
@@ -752,9 +811,15 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             if (!s.pendingChatPauses.length) delete s.pendingChatPauses;
           }
         });
-        return copy(state.chats.find((c) => c.id === key));
+        return chatForDisplay(state.chats.find((c) => c.id === key));
+      }
+      onProgress?.('accepted');
+      const response = answer();
+      answering = { requestId, digest, response };
+      try {
+        return await response;
       } finally {
-        answering = false;
+        answering = undefined;
       }
     },
     snapshot,

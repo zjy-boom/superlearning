@@ -3,11 +3,12 @@ import { switchView } from './workspace.js';
 import { documentHash } from './course-documents.js';
 const byId = (id) => document.getElementById(id);
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-const fullTime = new Intl.DateTimeFormat('zh-CN', {
-  dateStyle: 'short',
-  timeStyle: 'medium',
-  hour12: false,
+const clockTime = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
 });
+const calendarDay = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
 const labelTime = new Intl.DateTimeFormat('zh-CN', {
   month: 'numeric',
   day: 'numeric',
@@ -132,6 +133,28 @@ function formatTime(value, formatter = labelTime) {
   return value != null && Number.isFinite(date.getTime()) ? formatter.format(date) : '';
 }
 
+function agreementTime(agreement) {
+  const due = new Date(agreement.wakeAt);
+  if (!Number.isFinite(due.getTime())) return statuses[agreement.status] || '';
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  let day = '';
+  if (due.toDateString() === tomorrow.toDateString()) day = '明天 ';
+  else if (due.toDateString() !== now.toDateString()) {
+    const year = due.getFullYear() !== now.getFullYear() ? due.getFullYear() + '年' : '';
+    day = year + calendarDay.format(due) + ' ';
+  }
+  const stage = {
+    scheduled: due <= now ? '约定已至' : '约定将至',
+    invited: '约定已至',
+    engaged: '按你的进度继续',
+    paused: '提醒已暂停',
+    quiet: '这一轮已收住',
+  };
+  return day + clockTime.format(due) + ' · ' + (stage[agreement.status] || '学习约定');
+}
+
 function localInputValue(timestamp) {
   const date = new Date(timestamp);
   const adjusted = new Date(timestamp - date.getTimezoneOffset() * 60_000);
@@ -152,10 +175,40 @@ function futureInput(id) {
 const createForm = byId('create');
 const editForm = byId('reschedule');
 const replyForm = byId('reply');
+const settingsSheet = byId('study-settings-sheet');
+const settingsButton = byId('study-settings-open');
+function openSettings(focusTarget) {
+  if (!settingsSheet.open) settingsSheet.showModal();
+  settingsButton.setAttribute('aria-expanded', 'true');
+  focusTarget.focus();
+}
+settingsButton.addEventListener('click', () => openSettings(byId('study-settings-close')));
+byId('gap').addEventListener('invalid', (event) => openSettings(event.target));
+byId('study-settings-close').addEventListener('click', () => settingsSheet.close());
+settingsSheet.addEventListener('close', () => {
+  settingsButton.setAttribute('aria-expanded', 'false');
+  if (!settingsButton.hidden) settingsButton.focus({ preventScroll: true });
+});
+settingsSheet.addEventListener('click', (event) => {
+  if (event.target !== settingsSheet) return;
+  const { left, right, top, bottom } = settingsSheet.getBoundingClientRect();
+  if (
+    event.clientX < left ||
+    event.clientX > right ||
+    event.clientY < top ||
+    event.clientY > bottom
+  )
+    settingsSheet.close();
+});
+function syncStudySettings(view) {
+  settingsButton.hidden = view !== 'study';
+  if (settingsButton.hidden && settingsSheet.open) settingsSheet.close();
+}
+syncStudySettings(document.body.dataset.view);
 const draft = byId('draft-name');
 let messageSignature = null;
 let eventSignature = null;
-let refreshing = false;
+let refreshing = null;
 let changing = false;
 let generation = 0;
 let noticeType = '';
@@ -303,32 +356,54 @@ writing.addEventListener('input', updateWritingState);
 
 function notice(message = '', type = '') {
   noticeType = type;
-  byId('notice').textContent = message;
-  byId('notice').hidden = !message;
+  for (const id of ['notice', 'study-settings-notice']) {
+    byId(id).textContent = message;
+    byId(id).hidden = !message;
+  }
 }
 
-function renderMessages(messages) {
+function renderMessages(messages, agreement, lastEvent) {
   const list = byId('messages');
   const recent = messages.slice(-35);
+  const latest = recent.findLast((item) => item.role === 'companion');
+  const prompts = {
+    scheduled: '等到约好的时间，我会来找你。想提前开始也可以。',
+    invited: '到我们约好的时间了。先从一个小问题开始吧。',
+    engaged: '顺着刚才的思路，再写下一句吧。',
+    paused: '先按你的节奏来。想接着学时，我在这里。',
+    quiet: '这次就到这里。准备好时，再从手边这一笔接着学。',
+    closed: '这一回先到这里。',
+  };
+  const stage = agreement?.status;
+  // A pause, reschedule or saved draft can supersede an older invitation without sending a reply.
+  const learnerReply = recent.findLast((item) => item.role === 'student');
+  const responding = ['quiet', 'engaged'].includes(stage) && learnerReply?.at === latest?.at;
+  const guideIsCurrent =
+    latest &&
+    (stage === 'invited' ||
+      responding ||
+      !lastEvent ||
+      new Date(latest.at) >= new Date(lastEvent.at));
+  const guide = guideIsCurrent ? latest.text : prompts[stage] || '';
+  const guidance = byId('study-guidance');
+  if (guidance.textContent !== guide) guidance.textContent = guide;
+  byId('messages-history').hidden = recent.length === 0;
   const signature = JSON.stringify(recent);
   if (signature === messageSignature) return;
   const stayAtEnd =
     messageSignature === null || list.scrollHeight - list.scrollTop - list.clientHeight < 24;
   messageSignature = signature;
   list.replaceChildren();
-  if (!recent.length) {
-    const empty = textNode('p', '约定到点后，邀请会出现在这里。');
-    empty.className = 'empty';
-    list.append(empty);
-    return;
-  }
   for (const item of recent) {
     const box = document.createElement('div');
     const student = item.role === 'student';
-    box.className = student ? 'bubble student' : 'bubble';
-    box.append(
-      textNode('small', [student ? '你' : '看山', formatTime(item.at)].filter(Boolean).join(' · ')),
+    box.className = 'study-note-entry';
+    const author = textNode(
+      'small',
+      [student ? '你' : '看山', formatTime(item.at)].filter(Boolean).join(' · '),
     );
+    author.className = 'study-note-author';
+    box.append(author);
     box.append(textNode('p', item.text));
     list.append(box);
   }
@@ -353,8 +428,22 @@ function renderEvents(events) {
   }
 }
 
+function showReceiptTarget(agreement) {
+  const id = new URLSearchParams(location.hash.slice(1)).get('agreement');
+  const waiting = agreement === undefined;
+  const unavailable = Boolean(id && (agreement?.id !== id || agreement.status === 'closed'));
+  byId('study-thread').hidden = unavailable;
+  byId('study-receipt-status').hidden = !unavailable;
+  if (!unavailable) return;
+  const message = waiting ? '正在读取这次约定…' : '这次约定已结束或在当前工作区中找不到。';
+  if (byId('receipt-message').textContent !== message)
+    byId('receipt-message').textContent = message;
+  byId('receipt-current').hidden = waiting;
+}
+
 function render(state) {
   const agreement = state.agreement;
+  showReceiptTarget(agreement ?? null);
   const active = Boolean(agreement && agreement.status !== 'closed');
   const telegram = state.channel?.type === 'telegram';
   const webpush = state.channel?.type === 'webpush';
@@ -388,7 +477,9 @@ function render(state) {
   renderGlance(agreement, state, channelName);
   createForm.hidden = active;
   byId('current').hidden = !active;
-  byId('agreement-title').textContent = active ? '这次的学习约定' : '约个学习时间';
+  byId('agreement-title').hidden = active;
+  byId('study-settings-current').hidden = !active;
+  byId('study-settings-create').hidden = active;
   byId('reply-text').disabled = !active;
   replyForm.querySelector('button').disabled = !active;
   if (active) {
@@ -396,9 +487,12 @@ function render(state) {
       ? '回到课件原文 →'
       : agreement.exercise
         ? '回到本节练习 →'
-        : '把这个目标带进课堂 →';
+        : '进入课堂，开始学习 →';
     byId('current-goal').textContent = agreement.goal;
-    byId('current-time').textContent = formatTime(agreement.wakeAt, fullTime) + '（本地时间）';
+    const wakeDate = new Date(agreement.wakeAt);
+    if (Number.isFinite(wakeDate.getTime())) byId('current-time').dateTime = wakeDate.toISOString();
+    else byId('current-time').removeAttribute('datetime');
+    byId('current-time').textContent = agreementTime(agreement);
     byId('current-channel').textContent = channelName;
     const tone = agreement.tone === 'firm' ? '拖延时直接一点' : '温和提醒';
     const follow = agreement.maxFollowUps
@@ -415,7 +509,7 @@ function render(state) {
   byId('draft-body').textContent = state.draft?.body || '约定生效后，准备好的材料会留在这里。';
   byId('draft-time').textContent = formatTime(state.draft?.createdAt);
   syncWriting(agreement);
-  renderMessages(state.messages || []);
+  renderMessages(state.messages || [], agreement, state.events?.at(-1));
   renderEvents(state.events || []);
 }
 
@@ -438,10 +532,10 @@ async function request(route, body) {
   return state;
 }
 
-async function refresh() {
-  if (refreshing || changing) return;
-  const currentGeneration = generation;
-  refreshing = true;
+async function refresh(force = false) {
+  if ((refreshing && !force) || changing) return;
+  const currentGeneration = ++generation;
+  refreshing = currentGeneration;
   try {
     const state = await request('state');
     if (generation !== currentGeneration) return;
@@ -459,7 +553,7 @@ async function refresh() {
       );
     }
   } finally {
-    refreshing = false;
+    if (refreshing === currentGeneration) refreshing = null;
   }
 }
 
@@ -606,6 +700,14 @@ replyForm.addEventListener('submit', async (event) => {
 
 replyForm.querySelector('button').disabled = true;
 byId('reply-text').disabled = true;
+document.addEventListener('kanshan:agreement-saved', () => refresh(true));
+document.addEventListener('kanshan:view-changed', ({ detail }) => {
+  syncStudySettings(detail.view);
+  if (detail.view === 'study') {
+    showReceiptTarget();
+    refresh(true);
+  }
+});
 refresh();
 setInterval(() => {
   if (!document.hidden) refresh();
