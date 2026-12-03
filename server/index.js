@@ -269,6 +269,10 @@ export function createServer(env = process.env, personalHost = null, review = nu
         }
         if (pathname === '/api/companion/time' && req.method === 'GET')
           return send(res, 200, companion.studyTime());
+        if (pathname === '/api/companion/annotations' && req.method === 'GET') {
+          const chatId = new URL(req.url, 'http://localhost').searchParams.get('chatId');
+          return send(res, 200, { annotations: companion.annotations.list(chatId) });
+        }
         if (pathname === '/api/companion/chats' && req.method === 'GET')
           return send(res, 200, {
             threads: companion.chats(),
@@ -283,6 +287,8 @@ export function createServer(env = process.env, personalHost = null, review = nu
           pathname === '/api/companion/notebooks' ? 384 * 1024 : 96 * 1024,
         );
         switch (pathname) {
+          case '/api/companion/annotations':
+            return send(res, 200, await companion.annotations.ask(data));
           case '/api/companion/memory': {
             const { action, id, revision, text, kind, topic, requestId } = data;
             companion.memory.apply({

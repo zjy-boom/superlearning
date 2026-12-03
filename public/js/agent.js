@@ -10,11 +10,13 @@ import {
   thinkingDetails,
 } from './chat-feedback.js';
 import { renderMarkdown } from './chat-markdown.js';
+import { createChatMarginNotes } from './chat-margin-notes.js';
 const el = (id) => document.getElementById(id);
 let chatLocation = location.hash === '#chat' ? (history.state?.chatLocation ?? null) : null;
 let chatGeneration = 0;
 let loadingThreads;
 const input = el('ask');
+const marginNotes = createChatMarginNotes();
 const thinkingToggle = el('chat-thinking');
 const thinkingKey = 'kanshan.chat.deepThinking';
 let deepThinking = false;
@@ -395,6 +397,7 @@ function draw({ keepScroll = false, reveal = false } = {}) {
       }
       const body = document.createElement('div');
       body.className = 'chat-markdown';
+      body.dataset.messageIndex = index;
       body.append(renderMarkdown(m.text));
       p.append(body);
       if (reveal && m === thread.messages.at(-1)) revealReply(body);
@@ -476,6 +479,7 @@ function draw({ keepScroll = false, reveal = false } = {}) {
     transcript.append(pendingReply(pending, () => submitTurn(pending)));
   }
   transcript.scrollTop = keepScroll ? scrollTop : transcript.scrollHeight;
+  marginNotes.showThread(thread?.id ?? null);
 }
 async function api() {
   const r = await fetch('/api/companion/chats', { cache: 'no-store' });

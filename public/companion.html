@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="/css/study-overview.css" />
     <link rel="stylesheet" href="/css/sidebar-toggle.css" />
     <link rel="stylesheet" href="/css/study-agreement.css" />
+    <link rel="stylesheet" href="/css/chat-margin-notes.css" />
     <script type="module" src="/js/sidebar-toggle.js"></script>
     <script type="module" src="/js/hub-home.js"></script>
     <script type="module" src="/js/projects.js"></script>
@@ -276,6 +277,28 @@
           <div id="chat-context-files" class="course-chips"></div>
         </details>
         <div id="transcript" role="log" aria-label="对话记录" aria-live="off"></div>
+        <aside id="chat-margin-note" class="margin-note" role="region" aria-label="原句旁批" hidden>
+          <header class="margin-note-head">
+            <h2>旁批</h2>
+            <button type="button" class="margin-note-close" aria-label="收起旁批" title="收起旁批">
+              收起
+            </button>
+          </header>
+          <blockquote class="margin-note-quote"></blockquote>
+          <div class="margin-note-history" aria-label="这一句的问答"></div>
+          <form class="margin-note-form">
+            <textarea
+              id="chat-margin-input"
+              rows="2"
+              maxlength="1200"
+              aria-label="旁批问题"
+              placeholder="这一句，哪里没懂？"
+              required
+            ></textarea>
+            <button type="submit" class="margin-note-send" aria-label="发送旁批问题">提问</button>
+          </form>
+          <p class="margin-note-status" role="status" aria-live="polite" hidden></p>
+        </aside>
         <p id="chat-announcement" class="chat-sr-only" role="status" aria-live="polite"></p>
         <form id="ask-form" class="ask-form">
           <textarea

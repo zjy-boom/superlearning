@@ -1,0 +1,303 @@
+body[data-view='chat'] .chat-space {
+  container: chat-workspace / inline-size;
+}
+
+#chat-view.margin-note-open {
+  position: relative;
+}
+
+::highlight(kanshan-margin) {
+  background-color: #eff4e9;
+  text-decoration: underline #82977c;
+}
+
+::highlight(kanshan-margin-active) {
+  color: #183428;
+  background-color: #e0edd8;
+  text-decoration: underline #4c715a;
+}
+
+.margin-note-fallback {
+  color: inherit;
+  text-decoration: underline #82977c;
+  text-underline-offset: 0.17em;
+  background: #eff4e9;
+}
+
+.margin-note-fallback.is-active {
+  color: #183428;
+  text-decoration-color: #4c715a;
+  background: #e0edd8;
+}
+
+.margin-note-action {
+  position: fixed;
+  z-index: 20;
+  padding: 7px 13px;
+  border: 1px solid #264a39;
+  border-radius: 999px;
+  background: #254936;
+  box-shadow: 0 3px 12px #273b2c25;
+  color: white;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.margin-note-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 9px;
+}
+
+.margin-note-link,
+.margin-note-retry {
+  border: 1px solid #d9e3d6;
+  border-radius: 6px;
+  padding: 3px 9px;
+  background: #f2f6ee;
+  color: #35563f;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.margin-note-link:is(:hover, [aria-expanded='true']) {
+  background: #e2ecdc;
+  border-color: #a8c0a4;
+}
+
+.margin-note {
+  --note-border: #dfe3d8;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  max-block-size: min(50dvh, 450px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 16px;
+  background: #fffefa;
+  color: #26382b;
+  border: 1px solid var(--note-border);
+  border-radius: 13px;
+  box-shadow: 0 6px 24px #2d38210c;
+  font:
+    14px/1.6 Inter,
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.margin-note-head,
+.margin-note-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.margin-note-head {
+  flex: none;
+  justify-content: space-between;
+  min-height: 28px;
+}
+
+.margin-note-head h2 {
+  margin: 0;
+  font:
+    600 16px/1.4 'Noto Serif SC',
+    'Songti SC',
+    SimSun,
+    Georgia,
+    serif;
+  color: #243e2e;
+}
+
+.margin-note-close {
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: transparent;
+  color: #526055;
+  font-size: 13px;
+}
+
+.margin-note-close:hover {
+  background: #edf1e9;
+}
+
+.margin-note .margin-note-quote {
+  flex: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  padding: 0 0 0 10px;
+  border: 0;
+  border-left: 2px solid #94a88b;
+  background: transparent;
+  color: #556754;
+  font:
+    14px/1.65 'Noto Serif SC',
+    'Songti SC',
+    SimSun,
+    Georgia,
+    serif;
+  white-space: pre-line;
+}
+
+.margin-note-history {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: auto;
+}
+
+.margin-note-history:empty,
+.margin-note-status:empty {
+  display: none;
+}
+
+.margin-note-turn + .margin-note-turn {
+  margin-block-start: 14px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid #e9ede4;
+}
+
+.margin-note-question {
+  color: #263e2e;
+  font-weight: 620;
+  white-space: pre-wrap;
+}
+
+.margin-note .margin-note-answer {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #39433c;
+}
+
+.margin-note .margin-note-answer :is(h1, h2, h3, h4) {
+  font-size: 1.04em;
+}
+
+.margin-note-form {
+  flex: none;
+  align-items: end;
+  min-width: 0;
+  padding: 7px 6px 7px 10px;
+  border: 1px solid #d6ddce;
+  background: #fff;
+  border-radius: 9px;
+}
+
+.margin-note-form:focus-within {
+  border-color: #8aa18b;
+  box-shadow: 0 0 0 2px #e2ebdc;
+}
+
+.margin-note-form textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
+  max-height: 86px;
+  margin: 0;
+  padding: 4px 0;
+  border: none;
+  outline: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  color: #26352b;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.margin-note-send {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: none;
+  border-radius: 6px;
+  background: #e5eee0;
+  color: #294831;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.margin-note-send:enabled:hover {
+  background: #d4e5cf;
+}
+
+.margin-note-status {
+  margin: 0;
+  color: #5b665b;
+  font-size: 12px;
+}
+
+.margin-note :is(button, a):focus-visible,
+.margin-note-action:focus-visible,
+.margin-note-link:focus-visible {
+  outline: 2px solid #567958;
+  outline-offset: 2px;
+}
+
+/* Reserve a margin only while a note is open. Preserve the reading column's
+   original centre whenever the naturally empty right margin is wide enough. */
+@container chat-workspace (min-width: 820px) {
+  #chat-view.margin-note-open {
+    --note-width: clamp(255px, 25cqi, 316px);
+    --note-gap: clamp(18px, 2.2cqi, 32px);
+    --spread: calc(750px + var(--note-gap) + var(--note-width));
+    inline-size: min(calc(100% - 40px), var(--spread));
+    padding-inline-end: calc(var(--note-width) + var(--note-gap));
+    margin-inline-start: clamp(20px, calc((100% - 750px) / 2), calc(100% - var(--spread) - 20px));
+    margin-inline-end: 0;
+  }
+
+  .margin-note {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-start: clamp(
+      12px,
+      calc(var(--margin-anchor-y, 80px) - 16px),
+      calc(100% - var(--margin-note-height, 430px) - 12px)
+    );
+    width: var(--note-width);
+    max-block-size: min(540px, calc(100% - 24px));
+  }
+}
+
+/* At compact widths the note uses a small part of the reading surface. Only
+   the active question has a composer, while the parent reply stays scrollable. */
+@container chat-workspace (width < 820px) {
+  #chat-view.margin-note-open .margin-note {
+    order: 1;
+    flex: 0 1 auto;
+    margin-block: 5px max(12px, env(safe-area-inset-bottom));
+    width: min(100%, 540px);
+    align-self: center;
+  }
+
+  #chat-view.margin-note-open :is(#ask-form, #quick-prompts),
+  #chat-view.margin-note-open #ask-error:empty {
+    display: none;
+  }
+
+  .margin-note .margin-note-quote {
+    -webkit-line-clamp: 2;
+  }
+
+  .margin-note-form textarea {
+    font-size: 16px;
+  }
+}
