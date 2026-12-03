@@ -1,8 +1,10 @@
 import { createMarginNoteCard, revealWithin } from './margin-note-cards.js';
 import { enableMarginNoteGeometry } from './margin-note-geometry.js';
+import { createMarginNotePlacement } from './margin-note-placement.js';
 
 const endpoint = '/api/companion/annotations';
 const keyFor = ({ messageIndex, start, end }) => [messageIndex, start, end].join(':');
+const sourceOrder = (a, b) => a.messageIndex - b.messageIndex || a.start - b.start || a.end - b.end;
 
 function button(label, className) {
   const item = document.createElement('button');
@@ -128,6 +130,9 @@ export function createChatMarginNotes() {
   let panelMotion = null;
   let actionSize = null;
   let actionMotion = null;
+  const placement = createMarginNotePlacement({ canvas, panel, transcript, requestAlign: align });
+  const rowSizes = new ResizeObserver(align);
+  const observedRows = new Set();
 
   const current = () => chats.get(chatId);
   const bodyFor = (index) =>
@@ -198,17 +203,8 @@ export function createChatMarginNotes() {
       }
       // Measure once per frame. Scrolling reuses the selected range and never
       // re-scans the Markdown before it to compute canonical offsets.
-      let noteY = null;
       let triggerPosition = null;
-      if (anchorNote && !panel.hidden) {
-        const top = ranges.get(anchorNote)?.getBoundingClientRect().top;
-        if (Number.isFinite(top)) {
-          const bounds = canvas.getBoundingClientRect();
-          noteY = Math.round(
-            Math.max(12, Math.min(top - bounds.top - 16, bounds.height - panel.offsetHeight - 12)),
-          );
-        }
-      }
+      if (cards.size || panel.hidden) placement.update(cards, ranges, anchorNote);
       if (candidate && selectionRange) {
         const viewport = transcript.getBoundingClientRect();
         const near = [...selectionRange.getClientRects()].find(
@@ -238,7 +234,6 @@ export function createChatMarginNotes() {
           triggerPosition = [Math.round(x), Math.round(y)];
         }
       }
-      if (noteY !== null) panel.style.setProperty('--margin-position-y', noteY + 'px');
       if (triggerPosition) {
         action.style.setProperty('--ask-x', triggerPosition[0] + 'px');
         action.style.setProperty('--ask-y', triggerPosition[1] + 'px');
@@ -247,13 +242,16 @@ export function createChatMarginNotes() {
     });
   }
 
-  function revealAnchor(note) {
+  function revealAnchor(note, keepVisible = false) {
     const range = ranges.get(note) || rangeFor(bodyFor(note.messageIndex), note);
     if (!range) return;
     const target = range.getBoundingClientRect();
     const box = transcript.getBoundingClientRect();
-    if (target.top < box.top || target.top >= box.bottom - 24)
+    if (keepVisible && target.bottom > box.top && target.top < box.bottom) return;
+    if (target.top < box.top || target.top >= box.bottom - 24) {
       transcript.scrollTop += target.top - box.top - 24;
+      placement.update(cards, ranges, anchorNote);
+    }
     align();
   }
 
@@ -276,7 +274,7 @@ export function createChatMarginNotes() {
         if (matching.length) paintFallback(body, matching, cards);
       }
     }
-    records.sort((a, b) => a.messageIndex - b.messageIndex || a.start - b.start || a.end - b.end);
+    records.sort(sourceOrder);
     let number = 0;
     for (const note of records) {
       const body = bodyFor(note.messageIndex);
@@ -317,6 +315,19 @@ export function createChatMarginNotes() {
       retry.onclick = () => load(chatId);
       transcript.append(retry);
     }
+    // An earlier turn expanding (for example its reasoning or tool details)
+    // can move a later passage without changing the scrollport's own dimensions.
+    const rows = cards.size ? new Set(transcript.children) : new Set();
+    for (const row of observedRows) {
+      if (rows.has(row)) continue;
+      rowSizes.unobserve(row);
+      observedRows.delete(row);
+    }
+    for (const row of rows) {
+      if (observedRows.has(row)) continue;
+      rowSizes.observe(row);
+      observedRows.add(row);
+    }
     align();
   }
 
@@ -329,6 +340,7 @@ export function createChatMarginNotes() {
       [...cards.keys()].some((note) => note.pending || note.turns.length),
     );
     for (const card of cards.values()) card.layout(compact, cards.size > 1);
+    align();
   }
 
   function animatePanel(enter, done) {
@@ -406,8 +418,11 @@ export function createChatMarginNotes() {
         submit: (question) => submit(threadId, note, question),
       });
       if (wasEmpty) stack.replaceChildren();
+      const next = [...cards.keys()]
+        .sort(sourceOrder)
+        .find((entry) => sourceOrder(note, entry) < 0);
+      stack.insertBefore(card.element, next ? cards.get(next).element : null);
       cards.set(note, card);
-      stack.append(card.element);
     }
     anchorNote = note;
     geometry.followAnchor();
@@ -419,10 +434,11 @@ export function createChatMarginNotes() {
     drawMarks();
     layoutCards();
     card.render();
-    if (fromLink) revealAnchor(note);
+    placement.update(cards, ranges, anchorNote);
+    revealAnchor(note, !fromLink);
     if (wasEmpty) animatePanel(true);
     card.focus(wantsToWrite);
-    revealWithin(stack, card.element);
+    if (canvas.classList.contains('compact-margin-layout')) revealWithin(stack, card.element);
     card.revealEditor();
   }
 
@@ -447,6 +463,7 @@ export function createChatMarginNotes() {
         panel.hidden = true;
         panel.inert = false;
         setReadingLayout(false);
+        placement.update(cards, ranges, anchorNote);
         if (revealSource) revealAnchor(note);
       });
     }
@@ -470,6 +487,9 @@ export function createChatMarginNotes() {
     panel.hidden = true;
     panel.classList.remove('has-multiple', 'has-turns');
     setReadingLayout(false);
+    rowSizes.disconnect();
+    observedRows.clear();
+    placement.update(cards, ranges, anchorNote);
   }
 
   async function load(id) {

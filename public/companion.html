@@ -31,6 +31,7 @@
     <link rel="stylesheet" href="/css/workspace-motion.css" />
     <link rel="stylesheet" href="/css/margin-note-geometry.css" />
     <link rel="stylesheet" href="/css/mobile-workspace.css" />
+    <link rel="stylesheet" href="/css/margin-note-placement.css" />
     <script type="module" src="/js/mobile-viewport.js"></script>
     <script type="module" src="/js/sidebar-toggle.js"></script>
     <script type="module" src="/js/hub-home.js"></script>
@@ -291,6 +292,9 @@
             <header class="margin-note-head">
               <h2 tabindex="-1">旁批</h2>
               <button type="button" class="margin-note-source" hidden>查看原句</button>
+              <button type="button" class="margin-note-side" aria-label="移到左侧" hidden>
+                <span aria-hidden="true">⇄</span>
+              </button>
               <button
                 type="button"
                 class="margin-note-close"

@@ -1,3 +1,5 @@
+import { noteWidthBounds } from './margin-note-placement.js';
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 // A reader's desktop size and mobile position belong to this open workspace.
@@ -44,11 +46,8 @@ export function enableMarginNoteGeometry(canvas, panel) {
       return { min: 0, max, value: Math.round(liftFraction * max) };
     }
     if (mode === 'width') {
-      // --note-gap may be an unresolved clamp() when read as a custom property.
-      const gap = clamp(workspace.clientWidth * 0.022, 18, 32);
       return {
-        min: 245,
-        max: Math.max(245, Math.min(500, workspace.clientWidth - 520 - gap)),
+        ...noteWidthBounds(workspace.clientWidth, canvas.dataset.noteRails),
         value: panel.offsetWidth,
       };
     }
@@ -109,7 +108,9 @@ export function enableMarginNoteGeometry(canvas, panel) {
     drawFrame = 0;
     if (!drag) return;
     const { mode, bounds, start, latest } = drag;
-    const changeInValue = mode === 'bottom' ? latest - start : start - latest;
+    const growsForward =
+      mode === 'bottom' || (mode === 'width' && panel.dataset.noteSide === 'left');
+    const changeInValue = growsForward ? latest - start : start - latest;
     change(mode, bounds, bounds.value + changeInValue);
   }
 
@@ -162,8 +163,14 @@ export function enableMarginNoteGeometry(canvas, panel) {
   panel.addEventListener('keydown', (event) => {
     const mode = event.target.dataset.noteHandle;
     if (!mode) return;
-    const increment = mode === 'width' ? 'ArrowLeft' : mode === 'bottom' ? 'ArrowDown' : 'ArrowUp';
-    const decrement = mode === 'width' ? 'ArrowRight' : mode === 'bottom' ? 'ArrowUp' : 'ArrowDown';
+    const [increment, decrement] =
+      mode === 'width'
+        ? panel.dataset.noteSide === 'left'
+          ? ['ArrowRight', 'ArrowLeft']
+          : ['ArrowLeft', 'ArrowRight']
+        : mode === 'bottom'
+          ? ['ArrowDown', 'ArrowUp']
+          : ['ArrowUp', 'ArrowDown'];
     if (![increment, decrement, 'Home', 'End'].includes(event.key)) return;
     const bounds = measure(mode);
     const steps = {
