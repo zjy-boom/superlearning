@@ -138,6 +138,22 @@ body[data-view='chat'] .chat-space {
   background: #edf1e9;
 }
 
+.margin-note-source {
+  position: relative;
+  z-index: 2;
+  margin-inline-end: auto;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #536757;
+  font-size: 12px;
+}
+
+.margin-note-source:hover {
+  background: #edf1e9;
+}
+
 .margin-note .margin-note-quote {
   flex: none;
   display: -webkit-box;
@@ -209,6 +225,35 @@ body[data-view='chat'] .chat-space {
 .margin-note-form:focus-within {
   border-color: #8aa18b;
   box-shadow: 0 0 0 2px #e2ebdc;
+}
+
+.margin-note-compose,
+.margin-note-read {
+  flex: none;
+  min-block-size: 44px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: #365441;
+}
+.margin-note-compose {
+  align-self: flex-start;
+  margin-block-start: auto;
+  padding: 5px 13px;
+  border: 1px solid #d1ddce;
+  background: #f1f5ed;
+}
+.margin-note-read {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
+.margin-note-compose:hover,
+.margin-note-read:hover {
+  background: #e6eee1;
 }
 
 .margin-note-form textarea {

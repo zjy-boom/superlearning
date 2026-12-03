@@ -1,4 +1,5 @@
 import { renderMarkdown } from './chat-markdown.js';
+import { enableMarginNoteGeometry } from './margin-note-geometry.js';
 
 const endpoint = '/api/companion/annotations';
 const keyFor = ({ messageIndex, start, end }) => [messageIndex, start, end].join(':');
@@ -100,11 +101,26 @@ export function createChatMarginNotes() {
   const canvas = document.getElementById('chat-view');
   const transcript = document.getElementById('transcript');
   const panel = document.getElementById('chat-margin-note');
+  const geometry = enableMarginNoteGeometry(canvas, panel);
   const history = panel.querySelector('.margin-note-history');
   const input = document.getElementById('chat-margin-input');
   const form = panel.querySelector('form');
   const send = form.querySelector('button');
   const status = panel.querySelector('[role=status]');
+  const heading = panel.querySelector('h2');
+  heading.tabIndex = -1;
+  const quote = panel.querySelector('blockquote');
+  const source = button('查看原句', 'margin-note-source');
+  source.hidden = true;
+  heading.after(source);
+  form.id = 'chat-margin-form';
+  const compose = button('提问', 'margin-note-compose');
+  compose.hidden = true;
+  compose.setAttribute('aria-controls', form.id);
+  form.before(compose);
+  const read = button('返回阅读', 'margin-note-read');
+  read.hidden = true;
+  form.insertBefore(read, send);
   const action = button('问这句', 'margin-note-action');
   const customHighlights = Boolean(window.CSS?.highlights && typeof Highlight === 'function');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -117,6 +133,9 @@ export function createChatMarginNotes() {
   const chats = new Map();
   let chatId = null;
   let active = null;
+  let editing = false;
+  let compact = false;
+  let returnToLink = false;
   let candidate = null;
   let selectionRange = null;
   let selectionDirty = false;
@@ -257,7 +276,7 @@ export function createChatMarginNotes() {
   }
 
   function revealAnchor(note) {
-    const range = ranges.get(note);
+    const range = ranges.get(note) || rangeFor(bodyFor(note.messageIndex), note);
     if (!range) return;
     const target = range.getBoundingClientRect();
     const box = transcript.getBoundingClientRect();
@@ -306,7 +325,7 @@ export function createChatMarginNotes() {
       link.setAttribute('aria-label', label + '：' + note.quote.slice(0, 64));
       link.setAttribute('aria-controls', panel.id);
       link.setAttribute('aria-expanded', String(active === note));
-      link.onclick = () => (active === note ? close(true) : open(note, true));
+      link.onclick = () => toggle(note, true);
       group.append(link);
     }
     if (customHighlights) {
@@ -325,6 +344,39 @@ export function createChatMarginNotes() {
     align();
   }
 
+  function syncComposer() {
+    if (!active) return;
+    source.hidden = quote.scrollHeight <= quote.clientHeight + 1;
+    const small =
+      getComputedStyle(panel).getPropertyValue('--margin-compact').trim() === '1' ||
+      window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    if (small !== compact) {
+      compact = small;
+      editing = false;
+      if (compact && form.contains(document.activeElement)) heading.focus({ preventScroll: true });
+    }
+    form.hidden = compact && !editing;
+    read.hidden = !compact || !editing;
+    compose.hidden = !compact || editing || !!active.pending || active.turns.length >= 20;
+    compose.setAttribute('aria-expanded', String(!form.hidden));
+    const label = active.error
+      ? '编辑并重试'
+      : active.draft
+        ? '继续写问题'
+        : active.turns.length
+          ? '追问'
+          : '提问';
+    if (compose.textContent !== label) compose.textContent = label;
+  }
+
+  function returnToReading() {
+    editing = false;
+    // Put focus on a non-editable element before hiding the composer. This also
+    // dismisses an already-open software keyboard without moving the transcript.
+    heading.focus({ preventScroll: true });
+    syncComposer();
+  }
+
   function renderPanel() {
     if (!active) return;
     const note = active;
@@ -333,7 +385,7 @@ export function createChatMarginNotes() {
       displayedNote = note;
       displayedAnswers.clear();
       history.replaceChildren();
-      panel.querySelector('blockquote').textContent = note.quote;
+      quote.textContent = note.quote;
     }
     const turns = note.pending ? [...note.turns, { question: note.pending }] : note.turns;
     panel.classList.toggle('has-turns', turns.length > 0);
@@ -375,6 +427,7 @@ export function createChatMarginNotes() {
     send.disabled = !!note.pending || full || !note.draft.trim();
     send.textContent = note.error ? '重试' : note.turns.length ? '追问' : '提问';
     showStatus(note.pending ? '助教正在回答…' : full ? '这条旁批已达到 20 轮。' : note.error);
+    syncComposer();
     align();
   }
 
@@ -433,7 +486,14 @@ export function createChatMarginNotes() {
     }
   }
 
-  function open(note, reveal = false) {
+  function toggle(note, fromLink = false) {
+    if (active && keyFor(note) === keyFor(active)) {
+      returnToLink = fromLink;
+      close(true);
+    } else open(note, fromLink);
+  }
+
+  function open(note, reveal = false, wantsToWrite = false) {
     if (!chatId || canvas.hidden) return;
     const notes = current().notes;
     const existing = notes.get(keyFor(note));
@@ -449,6 +509,9 @@ export function createChatMarginNotes() {
     )
       notes.delete(keyFor(active));
     active = notes.get(keyFor(note));
+    geometry.followAnchor();
+    editing = false;
+    returnToLink = reveal;
     hideAction();
     window.getSelection()?.removeAllRanges();
     panel.hidden = false;
@@ -458,15 +521,17 @@ export function createChatMarginNotes() {
     renderPanel();
     if (reveal) revealAnchor(active);
     if (!wasActive) animatePanel(true);
-    input.focus({ preventScroll: true });
+    if (wantsToWrite && !compact && !input.readOnly) input.focus({ preventScroll: true });
+    else heading.focus({ preventScroll: true });
   }
 
-  function close(focus, animate = true) {
+  function close(focus, animate = true, revealSource = false) {
     const previous = active;
     const finish = () => {
       panel.hidden = true;
       panel.inert = false;
       setReadingLayout(false);
+      if (revealSource && previous) revealAnchor(previous);
     };
     if (!previous) {
       if (!animate && !panel.hidden) {
@@ -488,7 +553,7 @@ export function createChatMarginNotes() {
       current()?.notes.delete(keyFor(previous));
     drawMarks();
     if (focus) {
-      const target = linkFor(previous) || bodyFor(previous.messageIndex);
+      const target = (returnToLink && linkFor(previous)) || bodyFor(previous.messageIndex);
       if (target) {
         if (!target.hasAttribute('tabindex') && target.tagName !== 'BUTTON') target.tabIndex = -1;
         target.focus({ preventScroll: true });
@@ -535,7 +600,7 @@ export function createChatMarginNotes() {
 
   action.addEventListener('pointerdown', (event) => event.preventDefault());
   action.onclick = () => {
-    if (candidate && !action.disabled) open(candidate);
+    if (candidate && !action.disabled) open(candidate, false, true);
   };
   document.addEventListener('selectionchange', () => {
     selectionDirty = true;
@@ -558,10 +623,15 @@ export function createChatMarginNotes() {
             event.clientY <= r.bottom,
         ),
     );
+    const currentHit = hits.find(([note]) => note === active);
     hits.sort(([a], [b]) => a.quote.length - b.quote.length);
-    if (hits.length) open(hits[0][0]);
+    if (hits.length) toggle((currentHit || hits[0])[0]);
   });
   panel.querySelector('.margin-note-close').onclick = () => close(true);
+  source.onclick = () => {
+    returnToLink = false;
+    close(true, true, true);
+  };
   document.addEventListener('keydown', (event) => {
     if (canvas.hidden || event.isComposing) return;
     if (event.key === 'Escape' && !action.inert) {
@@ -570,7 +640,8 @@ export function createChatMarginNotes() {
       window.getSelection()?.removeAllRanges();
     } else if (event.key === 'Escape' && active && panel.contains(event.target)) {
       event.preventDefault();
-      close(true);
+      if (compact && editing) returnToReading();
+      else close(true);
     } else if (
       !action.inert &&
       !action.disabled &&
@@ -579,7 +650,7 @@ export function createChatMarginNotes() {
       event.altKey
     ) {
       event.preventDefault();
-      open(candidate);
+      open(candidate, false, true);
     } else if (
       !action.inert &&
       !action.disabled &&
@@ -592,6 +663,14 @@ export function createChatMarginNotes() {
       action.focus({ preventScroll: true });
     }
   });
+  compose.onclick = () => {
+    if (!active || active.pending || active.turns.length >= 20) return;
+    editing = true;
+    syncComposer();
+    // Keep this inside the user's click so iOS can open its software keyboard.
+    input.focus({ preventScroll: true });
+  };
+  read.onclick = returnToReading;
   input.addEventListener('input', () => {
     if (!active) return;
     active.draft = input.value;
@@ -621,6 +700,7 @@ export function createChatMarginNotes() {
         };
     note.pending = question;
     note.error = '';
+    if (compact) returnToReading();
     renderPanel();
     if (!linkFor(note)) drawMarks();
     try {
@@ -649,7 +729,10 @@ export function createChatMarginNotes() {
       for (const motion of readingMotion.values()) motion.finish();
     }
   });
-  const observer = new ResizeObserver(align);
+  const observer = new ResizeObserver(() => {
+    syncComposer();
+    align();
+  });
   observer.observe(canvas);
   observer.observe(panel);
   document.addEventListener('kanshan:view-changed', ({ detail }) => {

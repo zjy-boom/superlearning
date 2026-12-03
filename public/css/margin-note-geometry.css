@@ -1,0 +1,181 @@
+.margin-note {
+  --margin-compact: 0;
+}
+
+.note-grip {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.note-grip::after {
+  content: '';
+  border-radius: 99px;
+  background: #acbbac;
+  opacity: 0.56;
+  transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.note-grip:is(:hover, :focus-visible)::after,
+.margin-note.is-adjusting .note-grip::after {
+  opacity: 1;
+}
+
+.note-grip:focus-visible {
+  outline: 2px solid #52745a;
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.note-grip[data-note-handle='move'] {
+  display: none;
+}
+
+@container chat-workspace (min-width: 820px) {
+  #chat-view.margin-note-open {
+    --note-auto-width: clamp(255px, 25cqi, 316px);
+    --note-width: clamp(
+      245px,
+      var(--margin-user-width, var(--note-auto-width)),
+      min(500px, calc(100cqi - 520px - var(--note-gap)))
+    );
+    --note-right-space: max(
+      20px,
+      calc((100% - 750px) / 2 - var(--note-gap) - var(--note-auto-width))
+    );
+    inline-size: min(calc(100% - 20px - var(--note-right-space)), var(--spread));
+    margin-inline: auto var(--note-right-space);
+  }
+
+  #chat-view.margin-note-open .margin-note {
+    --note-y: clamp(
+      0px,
+      var(--margin-pinned-y, var(--margin-position-y, 12px)),
+      var(--margin-max-y, 100vh)
+    );
+    max-block-size: calc(100% - 24px);
+  }
+
+  #chat-view.margin-note-open .margin-note[data-custom-height] {
+    block-size: min(var(--margin-user-height), calc(100% - 24px));
+  }
+
+  .note-grip:is([data-note-handle='top'], [data-note-handle='bottom']) {
+    inset-inline: 28%;
+    block-size: 12px;
+    cursor: ns-resize;
+  }
+
+  .note-grip[data-note-handle='top'] {
+    inset-block-start: 0;
+  }
+  .note-grip[data-note-handle='bottom'] {
+    inset-block-end: 0;
+  }
+
+  .note-grip:is([data-note-handle='top'], [data-note-handle='bottom'])::after {
+    inline-size: 28px;
+    block-size: 2px;
+  }
+
+  .note-grip[data-note-handle='width'] {
+    inset-inline-start: 0;
+    inset-block: 20%;
+    inline-size: 12px;
+    cursor: ew-resize;
+  }
+
+  .note-grip[data-note-handle='width']::after {
+    inline-size: 2px;
+    block-size: 26px;
+  }
+}
+
+@container chat-workspace (width < 820px) {
+  .margin-note {
+    --margin-compact: 1;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .margin-note {
+    --margin-compact: 1;
+  }
+  @container chat-workspace (min-width: 820px) {
+    #chat-view.margin-note-open.compact-margin-layout {
+      inline-size: min(calc(100% - 44px), 750px);
+      margin-inline: auto;
+      padding-inline-end: 0;
+    }
+  }
+}
+
+#chat-view.margin-note-open.compact-margin-layout {
+  --compact-note-height: min(410px, max(265px, 49%), calc(100% - 16px));
+}
+
+#chat-view.margin-note-open.compact-margin-layout .margin-note {
+  --note-y: var(--mobile-note-shift, 0px);
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  inset-block-start: auto;
+  inset-block-end: 8px;
+  inline-size: min(100%, 540px);
+  block-size: var(--compact-note-height);
+  max-block-size: calc(100% - 16px);
+  margin: 0 auto;
+}
+
+#chat-view.margin-note-open.compact-margin-layout :is(#ask-form, #quick-prompts) {
+  display: none;
+}
+.compact-margin-layout .margin-note-form textarea {
+  font-size: 16px;
+}
+
+/* Leave enough scrolling room to reveal the last sentence above the resting card. */
+#chat-view.margin-note-open.compact-margin-layout #transcript::after {
+  content: '';
+  display: block;
+  flex: none;
+  block-size: calc(var(--compact-note-height) + 12px);
+  pointer-events: none;
+}
+
+.compact-margin-layout .note-grip {
+  display: none;
+}
+.compact-margin-layout .margin-note-head {
+  position: relative;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.compact-margin-layout .margin-note-head .note-grip[data-note-handle='move'] {
+  display: grid;
+  position: static;
+  flex: 1 1 auto;
+  min-inline-size: 44px;
+  block-size: 36px;
+  cursor: grab;
+}
+.compact-margin-layout .margin-note.is-adjusting :is(.margin-note-head, .note-grip) {
+  cursor: grabbing;
+}
+.compact-margin-layout .note-grip[data-note-handle='move']::after {
+  inline-size: 35px;
+  block-size: 4px;
+  background: #a8b5a6;
+  opacity: 0.85;
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-grip::after {
+    transition: none;
+  }
+}
