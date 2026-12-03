@@ -4,7 +4,6 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 // Switching to a new passage releases only the desktop anchor.
 export function enableMarginNoteGeometry(canvas, panel) {
   const workspace = canvas.closest('.chat-space');
-  const head = panel.querySelector('.margin-note-head');
   const grips = new Map();
   const labels = {
     top: '从上边缘调整旁批高度',
@@ -25,7 +24,7 @@ export function enableMarginNoteGeometry(canvas, panel) {
     grip.setAttribute('aria-label', label);
     grip.setAttribute('aria-controls', panel.id);
     grip.title = label + '（可用方向键）';
-    if (mode === 'move') head.querySelector('.margin-note-close').before(grip);
+    if (mode === 'move') panel.prepend(grip);
     else panel.append(grip);
     grips.set(mode, grip);
   }
@@ -56,7 +55,8 @@ export function enableMarginNoteGeometry(canvas, panel) {
     const top = Math.max(0, panel.getBoundingClientRect().top - canvas.getBoundingClientRect().top);
     const value = panel.offsetHeight;
     const max = Math.max(value, mode === 'top' ? top + value - 12 : canvas.clientHeight - top - 12);
-    return { min: Math.min(value, max, 225), max, value, top };
+    const minimum = panel.classList.contains('has-multiple') ? 360 : 225;
+    return { min: Math.min(value, max, minimum), max, value, top };
   }
 
   function describe(mode, bounds, value) {
@@ -116,7 +116,7 @@ export function enableMarginNoteGeometry(canvas, panel) {
   // Chromium can consume the next tap to stop a native fling even though the
   // grip is already moving via pointer capture. Keep this guard off the
   // reading surface, text inputs, and genuine header buttons.
-  head.addEventListener(
+  panel.addEventListener(
     'touchstart',
     (event) => {
       if (drag?.mode === 'move' && event.cancelable) event.preventDefault();
@@ -127,7 +127,8 @@ export function enableMarginNoteGeometry(canvas, panel) {
   panel.addEventListener('pointerdown', (event) => {
     if (drag || !event.isPrimary || event.button !== 0) return;
     const grip = event.target.closest('[data-note-handle]');
-    const movingHeader = head.contains(event.target) && !event.target.closest('button, a, input');
+    const movingHeader =
+      event.target.closest('.margin-note-head') && !event.target.closest('button, a, input');
     const mode = grip?.dataset.noteHandle ?? (movingHeader && isCompact() ? 'move' : null);
     if (!mode) return;
     const start = mode === 'width' ? event.clientX : event.clientY;

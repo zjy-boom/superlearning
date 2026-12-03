@@ -319,7 +319,7 @@ body[data-view='chat'] .chat-space {
   position: relative;
 }
 
-.margin-note.awaiting-answer .margin-note-status {
+.margin-note-card.awaiting-answer .margin-note-status {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;
@@ -338,6 +338,7 @@ body[data-view='chat'] .chat-space {
 }
 
 .margin-note :is(.margin-note-turn, .margin-note-answer),
+.margin-note.has-multiple .margin-note-card,
 .margin-note-link {
   animation: margin-appear 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -402,7 +403,8 @@ body[data-view='chat'] .chat-space {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .margin-note :is(.margin-note-turn, .margin-note-answer, button, a),
+  .margin-note :is(.margin-note-turn, .margin-note-answer, .margin-note-card, button, a),
+  .margin-note.has-multiple .margin-note-card,
   .margin-note-link,
   .margin-note-retry {
     animation: none;

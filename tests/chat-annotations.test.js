@@ -127,6 +127,50 @@ test('an old Markdown reply anchors the second repeated selection; only local co
   assert.equal(calls.length, 4);
 });
 
+test('two passages can be answered out of order and reopen with their own questions', async (t) => {
+  const w = await workspace(t);
+  const otherStart = visible.indexOf(quote);
+  const other = {
+    ...first,
+    start: otherStart,
+    end: otherStart + quote.length,
+    requestId: 'another-passage',
+    question: '第一处是什么意思？',
+  };
+  const delayed = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const prompt = JSON.parse(JSON.parse(options.body).messages[1].content);
+    if (prompt.question === first.question) {
+      started.resolve();
+      await delayed.promise;
+    }
+    return modelAnswer('回答：' + prompt.question);
+  });
+  const firstReply = w.host.annotations.ask(first);
+  try {
+    await started.promise;
+    const otherReply = await w.host.annotations.ask(other);
+    assert.equal(otherReply.turns[0].answer, '回答：' + other.question);
+  } finally {
+    delayed.resolve();
+    await firstReply;
+  }
+  await w.reopen();
+  const saved = w.host.annotations.list(first.chatId);
+  assert.equal(saved.length, 2);
+  for (const request of [first, other]) {
+    const note = saved.find((item) => item.start === request.start);
+    assert.deepEqual(note.turns, [
+      {
+        requestId: request.requestId,
+        question: request.question,
+        answer: '回答：' + request.question,
+      },
+    ]);
+  }
+});
+
 test('untrusted anchors never call the model and rapid duplicate requests join one answer; a failed answer can be retried', async (t) => {
   const { host } = await workspace(t);
   const gate = Promise.withResolvers();
