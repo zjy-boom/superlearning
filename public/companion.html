@@ -331,8 +331,17 @@
           <div class="ask-tools">
             <button
               type="button"
+              id="chat-thinking"
+              aria-pressed="false"
+              title="让 DeepSeek 先推敲，再回答"
+              hidden
+            >
+              <span class="thinking-mark" aria-hidden="true"></span>深度思考
+            </button>
+            <button
+              type="button"
               id="chat-upload"
-              aria-label="上传课件"
+              aria-label="上传文件"
               title="选择 PDF、DOCX、PPTX，也可以直接粘贴文件"
             >
               <svg
@@ -348,16 +357,7 @@
                   d="m8 14 7-7a2.1 2.1 0 0 1 3 3l-9 9a4 4 0 0 1-5.7-5.7l10-10a2 2 0 0 1 2.8 0"
                 />
               </svg>
-              <span>上传课件</span>
-            </button>
-            <button
-              type="button"
-              id="chat-thinking"
-              aria-pressed="false"
-              title="让 DeepSeek 先推敲，再回答"
-              hidden
-            >
-              <span class="thinking-mark" aria-hidden="true"></span>深度思考
+              <span>上传文件</span>
             </button>
             <button
               type="button"

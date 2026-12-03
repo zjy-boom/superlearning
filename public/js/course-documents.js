@@ -1,4 +1,5 @@
 import { switchView } from './workspace.js';
+import { documentSizeError, maxDocumentBytes, maxDocumentMiB } from './document-limits.js';
 
 const endpoint = '/api/companion/documents';
 const formats = { pdf: 'PDF', docx: 'Word', pptx: 'PowerPoint' };
@@ -39,7 +40,7 @@ async function request(query, options = {}) {
 }
 export function uploadCourseFile(file) {
   if (!/\.(pdf|docx|pptx)$/i.test(file.name)) throw Error('请选择 PDF、DOCX 或 PPTX 文件。');
-  if (file.size > 10 * 1024 * 1024) throw Error('单份课件最大 10 MiB。');
+  if (file.size > maxDocumentBytes) throw Error(documentSizeError(file.size));
   return request(
     { name: file.name },
     {
@@ -124,7 +125,7 @@ async function library(root, token) {
   heading.append(upload);
   const hint = node(
     'p',
-    '上传到当前工作区，可以在对话中引用。支持 PDF、DOCX、PPTX，单份最多 10 MiB。',
+    `上传到当前工作区，可以在对话中引用。支持 PDF、DOCX、PPTX，单个文件最多 ${maxDocumentMiB} MiB。`,
     'course-muted',
   );
   const status = node('p', '', 'course-status');
@@ -141,7 +142,7 @@ async function library(root, token) {
       const saved = await uploadCourseFile(file);
       if (active(token)) location.hash = documentHash(saved.id);
     } catch (err) {
-      if (active(token)) status.textContent = err.message;
+      if (active(token)) status.textContent = file.name + '：' + err.message;
     } finally {
       upload.disabled = false;
     }

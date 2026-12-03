@@ -3,8 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { open } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
+import { documentSizeError, maxDocumentBytes } from '../public/js/document-limits.js';
 
-export const maxDocumentBytes = 10 * 1024 * 1024;
+export { maxDocumentBytes };
 const summary = 'id,name,kind,unitCount,createdAt';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const notFound = () => fail(404, '这份课件不在当前工作区。');
@@ -93,9 +94,10 @@ export async function openCourseDocuments({ dir, now = Date.now }) {
     download(id) {
       return access((db) => {
         const { name } = stat(db, id);
+        const { source } = db.prepare('SELECT source FROM documents WHERE id=?').get(id);
         return {
           name,
-          bytes: Buffer.from(db.prepare('SELECT source FROM documents WHERE id=?').get(id).source),
+          bytes: Buffer.from(source.buffer, source.byteOffset, source.byteLength),
         };
       });
     },
@@ -155,7 +157,7 @@ export async function openCourseDocuments({ dir, now = Date.now }) {
       const kind = path.extname(name).slice(1).toLowerCase();
       if (!['pdf', 'docx', 'pptx'].includes(kind)) throw fail(415, '支持 PDF、DOCX 和 PPTX 课件。');
       if (!bytes.length) throw fail(422, '课件为空。');
-      if (bytes.length > maxDocumentBytes) throw fail(413, '课件不能超过 10 MiB。');
+      if (bytes.length > maxDocumentBytes) throw fail(413, documentSizeError(bytes.length));
       const id = createHash('sha256').update(name).update('\0').update(bytes).digest('hex');
       const existing = access((db) =>
         db.prepare('SELECT ' + summary + ' FROM documents WHERE id=?').get(id),

@@ -188,7 +188,7 @@ async function pdfUnits(input, add) {
   const { getDocument, VerbosityLevel } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const root = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
   const task = getDocument({
-    data: new Uint8Array(input),
+    data: new Uint8Array(input.buffer, input.byteOffset, input.byteLength),
     useSystemFonts: false,
     useWorkerFetch: false,
     useWasm: false,
@@ -247,7 +247,8 @@ async function parse(kind, bytes) {
 }
 
 if (parentPort && workerData?.kind) {
-  parse(workerData.kind, Buffer.from(workerData.bytes)).then(
+  const { kind, bytes } = workerData;
+  parse(kind, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)).then(
     (units) => parentPort.postMessage({ units }),
     (err) =>
       parentPort.postMessage({

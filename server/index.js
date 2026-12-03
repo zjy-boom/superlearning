@@ -7,7 +7,7 @@ import { supportsDeepThinking } from './tool-harness.js';
 import { openStudyHost } from './study-host.js';
 import { createTelegramChannel } from './study-telegram.js';
 import { openReview } from './review.js';
-import { maxDocumentBytes } from './course-documents.js';
+import { documentSizeError, maxDocumentBytes } from '../public/js/document-limits.js';
 
 const publicRoot = fileURLToPath(new URL('../public/', import.meta.url));
 const types = {
@@ -81,6 +81,22 @@ async function readJson(req, limit = 32768) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw fail(400, '消息格式有误。');
   return data;
+}
+
+async function readDocument(req, contentLength) {
+  const body = contentLength > 0 ? Buffer.allocUnsafe(contentLength) : null;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    if (size + chunk.length > maxDocumentBytes) {
+      req.resume();
+      throw fail(413, documentSizeError());
+    }
+    if (body) chunk.copy(body, size);
+    else chunks.push(chunk);
+    size += chunk.length;
+  }
+  return body ? body.subarray(0, size) : Buffer.concat(chunks, size);
 }
 
 async function readContext(req) {
@@ -222,19 +238,16 @@ export function createServer(env = process.env, personalHost = null, review = nu
             ].includes(req.headers['content-type']?.split(';')[0])
           )
             throw fail(415, '请直接上传 PDF、DOCX 或 PPTX 文件。');
-          if (Number(req.headers['content-length']) > maxDocumentBytes)
-            throw fail(413, '课件不能超过 10 MiB。');
+          const contentLength = Number(req.headers['content-length']);
+          if (contentLength > maxDocumentBytes) {
+            res.setHeader('Connection', 'close');
+            throw fail(413, documentSizeError(contentLength));
+          }
           if (uploads >= 2) throw fail(429, '正在解析其他课件，请稍后重试。');
           uploads++;
           try {
-            const chunks = [];
-            let size = 0;
-            for await (const chunk of req) {
-              size += chunk.length;
-              if (size > maxDocumentBytes) throw fail(413, '课件不能超过 10 MiB。');
-              chunks.push(chunk);
-            }
-            return send(res, 201, await docs.add(query.get('name'), Buffer.concat(chunks, size)));
+            const bytes = await readDocument(req, contentLength);
+            return send(res, 201, await docs.add(query.get('name'), bytes));
           } finally {
             uploads--;
           }

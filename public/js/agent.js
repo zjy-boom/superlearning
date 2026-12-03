@@ -197,8 +197,8 @@ function handlePaste(event) {
       const status = el(atHome ? 'hub-paste-status' : 'ask-error');
       status.hidden = false;
       status.textContent = atHome
-        ? '浏览器未提供文件内容。可点「＋」打开对话，再点「上传课件」选择原文件。'
-        : '浏览器未提供文件内容。请点「上传课件」选择原文件。';
+        ? '浏览器未提供文件内容。可点「＋」打开对话，再点「上传文件」选择原文件。'
+        : '浏览器未提供文件内容。请点「上传文件」选择原文件。';
     }
     return;
   }
