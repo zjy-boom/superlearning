@@ -1,4 +1,5 @@
 import { showPhoneSettings } from './phone.js';
+import { enableDialogMotion, enableDisclosureMotion, revealPanel } from './panel-motion.js';
 import { switchView } from './workspace.js';
 import { documentHash } from './course-documents.js';
 const byId = (id) => document.getElementById(id);
@@ -177,14 +178,16 @@ const editForm = byId('reschedule');
 const replyForm = byId('reply');
 const settingsSheet = byId('study-settings-sheet');
 const settingsButton = byId('study-settings-open');
+enableDialogMotion(settingsSheet);
+enableDisclosureMotion(document);
 function openSettings(focusTarget) {
-  if (!settingsSheet.open) settingsSheet.showModal();
+  revealPanel(settingsSheet, true);
   settingsButton.setAttribute('aria-expanded', 'true');
   focusTarget.focus();
 }
 settingsButton.addEventListener('click', () => openSettings(byId('study-settings-close')));
 byId('gap').addEventListener('invalid', (event) => openSettings(event.target));
-byId('study-settings-close').addEventListener('click', () => settingsSheet.close());
+byId('study-settings-close').addEventListener('click', () => revealPanel(settingsSheet, false));
 settingsSheet.addEventListener('close', () => {
   settingsButton.setAttribute('aria-expanded', 'false');
   if (!settingsButton.hidden) settingsButton.focus({ preventScroll: true });
@@ -198,11 +201,11 @@ settingsSheet.addEventListener('click', (event) => {
     event.clientY < top ||
     event.clientY > bottom
   )
-    settingsSheet.close();
+    revealPanel(settingsSheet, false);
 });
 function syncStudySettings(view) {
   settingsButton.hidden = view !== 'study';
-  if (settingsButton.hidden && settingsSheet.open) settingsSheet.close();
+  if (settingsButton.hidden && settingsSheet.open) revealPanel(settingsSheet, false);
 }
 syncStudySettings(document.body.dataset.view);
 const draft = byId('draft-name');
@@ -217,6 +220,8 @@ let editingId = null;
 let baseRevision = 0;
 let baseWriting = '';
 let latestAgreement = null;
+let lastStudyState;
+let renderedSnapshot = '';
 let exerciseDraft = null;
 let exerciseIntent = 0;
 const exerciseHint = textNode('p', '');
@@ -441,8 +446,18 @@ function showReceiptTarget(agreement) {
   byId('receipt-current').hidden = waiting;
 }
 
-function render(state) {
+function render(state, force = false) {
   const agreement = state.agreement;
+  lastStudyState = state;
+  // Polling must still notice local midnight, a due time and changed receipt links
+  // even when the server returns the exact same stored agreement.
+  const snapshot =
+    JSON.stringify(state) +
+    new Date().toDateString() +
+    location.hash +
+    (agreement ? agreementTime(agreement) : '');
+  if (!force && renderedSnapshot === snapshot) return;
+  renderedSnapshot = snapshot;
   showReceiptTarget(agreement ?? null);
   const active = Boolean(agreement && agreement.status !== 'closed');
   const telegram = state.channel?.type === 'telegram';
@@ -539,7 +554,7 @@ async function refresh(force = false) {
   try {
     const state = await request('state');
     if (generation !== currentGeneration) return;
-    render(state);
+    render(state, force || noticeType === 'connection');
     if (noticeType === 'connection') notice();
   } catch {
     if (generation === currentGeneration) {
@@ -562,14 +577,22 @@ async function submit(route, body, button) {
   generation++;
   changing = true;
   button.disabled = true;
+  const previous = lastStudyState;
+  if (previous?.agreement && (route === 'pause' || route === 'reschedule')) {
+    const update =
+      route === 'pause' ? { status: 'paused' } : { status: 'scheduled', wakeAt: body.wakeAt };
+    render({ ...previous, agreement: { ...previous.agreement, ...update } });
+  }
+  notice(route === 'reply' ? '同桌正在读你的回复…' : '正在保存…', 'pending');
   try {
     const state = await request(route, body);
     button.disabled = false;
-    render(state);
+    render(state, true);
     notice();
     return true;
   } catch (error) {
     button.disabled = false;
+    if (previous && lastStudyState !== previous) render(previous, true);
     notice(error.message || '未能保存，请重试。', 'action');
     if (error.status === 409) setTimeout(refresh, 0);
     return false;

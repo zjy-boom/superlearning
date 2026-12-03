@@ -13,6 +13,7 @@ import {
   task,
 } from './study.js';
 import { readState, updateState } from './store.js';
+import { enableDialogMotion, revealPanel } from './panel-motion.js';
 import {
   $,
   chatRows,
@@ -31,6 +32,8 @@ const views = {
   journal: ['学习手记', 'STUDY JOURNAL'],
 };
 const dialog = $('#dialog');
+enableDialogMotion(dialog);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let state = initialState();
 let view = 'desk';
 let sending = false;
@@ -56,8 +59,15 @@ async function change(fn) {
 }
 
 function navigate(target) {
+  const previous = view;
   view = Object.hasOwn(views, target) ? target : 'desk';
   for (const key of Object.keys(views)) $('#' + key).hidden = key !== view;
+  if (view !== previous && !reduced.matches) {
+    $('#' + view).animate?.([{ opacity: 0.45 }, { opacity: 1 }], {
+      duration: 250,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    });
+  }
   document.querySelectorAll('[data-view]').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === view);
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
@@ -78,12 +88,14 @@ function drawTimer() {
     '<span>:</span>' +
     String(secs % 60).padStart(2, '0');
   if ($('#timer-face').innerHTML !== display) $('#timer-face').innerHTML = display;
-  $('#timer-label').textContent = timer
+  const label = timer
     ? (timer.end === null ? '已暂停 · ' : '正在专注 · ') + timer.title
     : '准备开始专注';
-  $('#timer-main').innerHTML =
-    glyph(timer && timer.end !== null ? 'pause' : 'play') +
-    (timer ? (timer.end === null ? '继续专注' : '暂停专注') : '开始专注');
+  if ($('#timer-label').textContent !== label) $('#timer-label').textContent = label;
+  const actionLabel = timer ? (timer.end === null ? '继续专注' : '暂停专注') : '开始专注';
+  if ($('#timer-main').textContent !== actionLabel)
+    $('#timer-main').innerHTML =
+      glyph(timer && timer.end !== null ? 'pause' : 'play') + actionLabel;
   $('#stop').hidden = !timer;
   $('#duration').disabled = Boolean(timer);
 }
@@ -100,7 +112,8 @@ function render() {
   );
   const done = todays.filter((t) => t.done).length;
   $('#progress-count').textContent = done + ' / ' + todays.length;
-  $('#progress-fill').style.width = (todays.length ? (100 * done) / todays.length : 0) + '%';
+  $('#progress-fill').style.transform =
+    'scaleX(' + (todays.length ? done / todays.length : 0) + ')';
   $('#desk-tasks').innerHTML = todays.length
     ? taskRows(todays.slice(0, 4), !!state.timer) +
       (todays.length > 4 ? '<button class="more" data-open-plan>查看全部任务 →</button>' : '')
@@ -168,7 +181,6 @@ function render() {
 }
 
 function openForm(title, markup, submit) {
-  if (dialog.open) dialog.close();
   $('#dialog-title').textContent = title;
   $('#dialog-content').innerHTML = '<form>' + markup + '</form>';
   const form = $('#dialog-content form');
@@ -178,7 +190,7 @@ function openForm(title, markup, submit) {
     if (button) button.disabled = true;
     try {
       const after = await submit(new FormData(form));
-      dialog.close();
+      await revealPanel(dialog, false);
       if (typeof after === 'function') after();
     } catch (err) {
       toast(err.message || '保存失败，请重试。');
@@ -186,7 +198,7 @@ function openForm(title, markup, submit) {
       if (button) button.disabled = false;
     }
   };
-  dialog.showModal();
+  revealPanel(dialog, true);
   (form.querySelector('input,textarea,select') || form.querySelector('button'))?.focus();
 }
 
@@ -461,9 +473,12 @@ async function handleClick(event) {
     case 'settings':
       return settings();
     case 'close':
-      return dialog.close();
+      return revealPanel(dialog, false);
     case 'talk':
-      $('#chat-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      $('#chat-panel').scrollIntoView({
+        behavior: reduced.matches ? 'instant' : 'smooth',
+        block: 'nearest',
+      });
       return $('#chat-input').focus({ preventScroll: true });
     case 'duration':
       return openForm(

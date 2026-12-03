@@ -42,6 +42,7 @@ export function pendingReply(turn, onRetry) {
   const row = document.createElement('div');
   row.className = 'turn assistant';
   if (turn.error) {
+    row.classList.add('chat-send-failed');
     row.textContent = turn.error;
     const retry = document.createElement('button');
     retry.type = 'button';
@@ -60,44 +61,11 @@ export function pendingReply(turn, onRetry) {
   const label = document.createElement('span');
   label.dataset.phase = '';
   label.textContent = phaseLabel(turn.stage);
-  const ink = document.createElement('span');
-  ink.className = 'chat-ink';
-  ink.setAttribute('aria-hidden', 'true');
-  ink.append(...Array.from({ length: 3 }, () => document.createElement('i')));
-  row.append(mark, label, ink);
+  const placeholder = document.createElement('span');
+  placeholder.className = 'chat-response-placeholder';
+  placeholder.setAttribute('aria-hidden', 'true');
+  row.append(mark, label, placeholder);
   return row;
-}
-
-// Keep the parsed structure intact as the validated text appears.
-export function revealReply(body) {
-  if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  const parts = [];
-  let length = 0;
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    if (!node.length) continue;
-    parts.push({ node, text: node.data, start: length });
-    length += node.length;
-    node.data = '';
-  }
-  if (!length) return;
-  const start = performance.now();
-  const duration = Math.min(1050, Math.max(220, length * 4));
-  let cursor = 0;
-  function paint(now) {
-    if (!body.isConnected) return;
-    const fraction = document.hidden ? 1 : Math.min(1, (now - start) / duration);
-    const visible = Math.ceil(length * fraction);
-    while (cursor < parts.length && parts[cursor].start < visible) {
-      const part = parts[cursor];
-      part.node.data = part.text.slice(0, visible - part.start);
-      if (part.node.length < part.text.length) break;
-      cursor++;
-    }
-    if (cursor < parts.length) requestAnimationFrame(paint);
-  }
-  requestAnimationFrame(paint);
 }
 
 export async function sendChat(body, onStatus) {

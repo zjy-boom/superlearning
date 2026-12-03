@@ -30,8 +30,16 @@ body[data-view='chat'] .chat-space {
   background: #e0edd8;
 }
 
+#chat-margin-ask {
+  /* Follow the selection immediately; its opacity is animated independently. */
+  transition: none;
+  transform: translate3d(var(--ask-x, 0px), var(--ask-y, 0px), 0) scale(var(--ask-scale, 1));
+}
+
 .margin-note-action {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 20;
   padding: 7px 13px;
   border: 1px solid #264a39;
@@ -246,9 +254,80 @@ body[data-view='chat'] .chat-space {
 
 .margin-note :is(button, a):focus-visible,
 .margin-note-action:focus-visible,
-.margin-note-link:focus-visible {
+.margin-note-link:focus-visible,
+.margin-note-retry:focus-visible {
   outline: 2px solid #567958;
   outline-offset: 2px;
+}
+
+.margin-note {
+  --note-y: 0px;
+  transform: translate3d(0, var(--note-y), 0);
+  transform-origin: top center;
+}
+
+.margin-note.has-turns {
+  block-size: min(50dvh, 420px);
+}
+
+.margin-note-history {
+  position: relative;
+}
+
+.margin-note.awaiting-answer .margin-note-status {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.margin-note-skeleton {
+  height: 4.8em;
+  margin-top: 6px;
+  background:
+    linear-gradient(#e5e9e0 0 0) left 0 top 0.35em / 96% 0.55em,
+    linear-gradient(#e5e9e0 0 0) left 0 top 1.95em / 87% 0.55em,
+    linear-gradient(#e5e9e0 0 0) left 0 top 3.55em / 58% 0.55em;
+  background-repeat: no-repeat;
+}
+
+.margin-note :is(.margin-note-turn, .margin-note-answer),
+.margin-note-link {
+  animation: margin-appear 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes margin-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.margin-note :is(button, a),
+.margin-note-retry,
+.margin-note-link {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) {
+  .margin-note-action:hover:enabled {
+    background: #193c2c;
+  }
+  .margin-note-retry:hover {
+    background: #e2ecdc;
+  }
+}
+
+.margin-note button:enabled:active,
+.margin-note-link:active,
+.margin-note-retry:active {
+  transform: scale(0.98);
+}
+.margin-note-action:enabled:active {
+  --ask-scale: 0.98;
 }
 
 /* Reserve a margin only while a note is open. Preserve the reading column's
@@ -265,15 +344,32 @@ body[data-view='chat'] .chat-space {
   }
 
   .margin-note {
+    --note-y: var(--margin-position-y, 12px);
     position: absolute;
     inset-inline-end: 0;
-    inset-block-start: clamp(
-      12px,
-      calc(var(--margin-anchor-y, 80px) - 16px),
-      calc(100% - var(--margin-note-height, 430px) - 12px)
-    );
+    inset-block-start: 0;
     width: var(--note-width);
     max-block-size: min(540px, calc(100% - 24px));
+  }
+  .margin-note.has-turns {
+    block-size: min(470px, calc(100% - 24px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .margin-note :is(.margin-note-turn, .margin-note-answer, button, a),
+  .margin-note-link,
+  .margin-note-retry {
+    animation: none;
+    transition: none;
+  }
+  .margin-note button:enabled:active,
+  .margin-note-link:active,
+  .margin-note-retry:active {
+    transform: none;
+  }
+  .margin-note-action:enabled:active {
+    --ask-scale: 1;
   }
 }
 

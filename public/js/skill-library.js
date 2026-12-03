@@ -28,6 +28,10 @@ let activeFolder = ALL;
 let chosen = null;
 let pending = false;
 let expanded = null;
+let filterFrame = 0;
+let readVersion = 0;
+let refreshing = false;
+const rows = new Map();
 
 function element(tag, className, value) {
   const node = document.createElement(tag);
@@ -122,7 +126,20 @@ function setPending(value) {
 async function mutate(change, message) {
   if (pending) return false;
   const oldIds = new Set(catalog.folders.map((f) => f.id));
+  const previous = catalog;
+  ++readVersion;
+  refreshing = false;
   setPending(true);
+  if (change.action === 'moveSkill') {
+    catalog = {
+      ...catalog,
+      skills: catalog.skills.map((skill) =>
+        skill.id === change.skillId ? { ...skill, folderId: change.folderId } : skill,
+      ),
+    };
+    render(true);
+  }
+  showMessage('正在保存…');
   try {
     catalog = await request(change);
     if (change.action === 'createFolder') {
@@ -132,10 +149,14 @@ async function mutate(change, message) {
     }
     if (change.action === 'deleteFolder') activeFolder = null;
     closeEditor();
-    render();
+    render(true);
     showMessage(message);
     return true;
   } catch (e) {
+    if (catalog !== previous) {
+      catalog = previous;
+      render(true);
+    }
     showMessage(e.message);
     return false;
   } finally {
@@ -218,19 +239,19 @@ function selectSkill(skill) {
 
 function renderSkill(skill) {
   const item = element('li', 'sl-item');
-  const open = skill.id === expanded;
   const enabled = skill.available && (!skill.requiresModel || catalog.model);
   const details = element('div', 'sl-detail');
   details.id = 'sl-detail-' + skill.id;
-  details.hidden = !open;
+  details.hidden = true;
   const header = element('div', 'sl-row');
   const summary = button('', 'sl-summary', () => {
-    expanded = open ? null : skill.id;
-    renderSkills();
-    byId('sl-toggle-' + skill.id)?.focus({ preventScroll: true });
+    const old = expanded;
+    expanded = old === skill.id ? null : skill.id;
+    if (old) updateDetail(old);
+    if (expanded) updateDetail(expanded);
   });
   summary.id = 'sl-toggle-' + skill.id;
-  summary.setAttribute('aria-expanded', String(open));
+  summary.setAttribute('aria-expanded', 'false');
   summary.setAttribute('aria-controls', details.id);
   const caret = element('span', 'sl-caret', '›');
   caret.setAttribute('aria-hidden', 'true');
@@ -243,7 +264,39 @@ function renderSkill(skill) {
     header.append(element('span', 'sl-unavailable', skill.available ? '需模型' : '仅收录'));
   }
   item.append(header, details);
-  if (!open) return item;
+  return item;
+}
+
+function updateDetail(id) {
+  const record = rows.get(id);
+  if (!record) return;
+  const { skill, item } = record;
+  const details = item.querySelector('.sl-detail');
+  const open = expanded === id;
+  const summary = item.querySelector('.sl-summary');
+  if (summary.getAttribute('aria-expanded') === String(open)) return;
+  details.getAnimations().forEach((animation) => animation.cancel());
+  summary.setAttribute('aria-expanded', String(open));
+  details.inert = !open;
+  if (!open && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    details.classList.add('sl-detail-leaving');
+    const exit = details.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-3px)' }], {
+      duration: 250,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'forwards',
+    });
+    exit.onfinish = () => {
+      if (expanded !== id) {
+        details.hidden = true;
+        details.classList.remove('sl-detail-leaving');
+      }
+      exit.cancel();
+    };
+    return;
+  }
+  details.classList.remove('sl-detail-leaving');
+  details.hidden = !open;
+  if (!open || details.childElementCount) return;
   details.append(element('p', 'sl-description', skill.description));
   const meta = element('div', 'sl-meta');
   meta.append(element('span', 'sl-source', '来源 · ' + skill.source));
@@ -267,7 +320,6 @@ function renderSkill(skill) {
   label.append(select);
   meta.append(label);
   details.append(meta);
-  return item;
 }
 
 function renderSkills() {
@@ -286,7 +338,23 @@ function renderSkills() {
     : folderName(activeFolder);
   page.querySelector('.sl-results-head').hidden =
     !query && (activeFolder === ALL || activeFolder === null);
-  list.replaceChildren(...filtered.map(renderSkill));
+  const matches = new Set(filtered.map((skill) => skill.id));
+  for (const [id, { item }] of rows) {
+    const hidden = !matches.has(id);
+    if (item.hidden !== hidden) item.hidden = hidden;
+  }
+  list.querySelector('.sl-empty')?.remove();
+  if (!rows.size) {
+    const entries = document.createDocumentFragment();
+    for (const skill of catalog.skills) {
+      const item = renderSkill(skill);
+      item.hidden = !matches.has(skill.id);
+      rows.set(skill.id, { item, skill });
+      entries.append(item);
+    }
+    list.append(entries);
+  }
+  if (expanded) updateDetail(expanded);
   if (!filtered.length)
     list.append(
       element(
@@ -299,8 +367,17 @@ function renderSkills() {
     );
 }
 
-function render() {
+function render(newCatalog = false) {
   if (!catalog) return;
+  if (newCatalog) {
+    rows.clear();
+    byId('sl-list').replaceChildren();
+  } else {
+    for (const id of rows.keys()) {
+      if (id !== expanded && !rows.get(id).item.querySelector('.sl-detail').hidden)
+        updateDetail(id);
+    }
+  }
   if (
     activeFolder !== ALL &&
     activeFolder !== null &&
@@ -323,11 +400,17 @@ function render() {
         ? catalog.skills.length
         : catalog.skills.filter((s) => (s.folderId ?? null) === id).length;
     const tab = button('', 'sl-folder', () => {
+      if (activeFolder === id) return;
       activeFolder = id;
       expanded = null;
       closeEditor();
       showMessage('');
       render();
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        byId('sl-list').animate([{ opacity: 0.5 }, { opacity: 1 }], {
+          duration: 180,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        });
       page.querySelector('.sl-folders [aria-current="true"]')?.focus();
     });
     tab.setAttribute('aria-current', String(id === activeFolder));
@@ -340,19 +423,32 @@ function render() {
   renderSkills();
 }
 async function refresh() {
-  if (pending) return;
-  setPending(true);
-  showMessage('正在读取技能…');
+  if (pending || refreshing) return;
+  const version = ++readVersion;
+  refreshing = true;
+  if (!catalog) {
+    byId('sl-list').classList.add('workspace-skeleton');
+    showMessage('正在读取技能…');
+  }
   try {
-    catalog = await request();
-    render();
+    const fresh = await request();
+    if (version !== readVersion) return;
+    if (JSON.stringify(catalog) !== JSON.stringify(fresh)) {
+      catalog = fresh;
+      render(true);
+    }
     showMessage('');
   } catch (e) {
+    if (version !== readVersion) return;
     showMessage(e.message);
     const retry = button('重试', 'sl-link', refresh);
     byId('sl-status').append(retry);
   } finally {
-    setPending(false);
+    if (version === readVersion) {
+      refreshing = false;
+      byId('sl-list').classList.remove('workspace-skeleton');
+      setPending(false);
+    }
   }
 }
 
@@ -373,7 +469,11 @@ onShown();
 byId('sl-add').onclick = () => editFolder('createFolder');
 byId('sl-search').oninput = () => {
   showMessage('');
-  renderSkills();
+  if (!filterFrame)
+    filterFrame = requestAnimationFrame(() => {
+      filterFrame = 0;
+      renderSkills();
+    });
 };
 byId('sl-import').onclick = () => byId('sl-file').click();
 byId('sl-file').onchange = async (event) => {

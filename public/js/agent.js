@@ -1,14 +1,9 @@
 import { switchView } from './workspace.js';
+import { revealPanel } from './panel-motion.js';
 import { selectedSkillId, clearSkill, appendSkillTrace } from './skill-library.js';
 import { makeResourceDraggable } from './project-drag.js';
 import { appendToolsAndSources, documentHash, uploadCourseFile } from './course-documents.js';
-import {
-  pendingReply,
-  phaseLabel,
-  revealReply,
-  sendChat,
-  thinkingDetails,
-} from './chat-feedback.js';
+import { pendingReply, phaseLabel, sendChat, thinkingDetails } from './chat-feedback.js';
 import { renderMarkdown } from './chat-markdown.js';
 import { createChatMarginNotes } from './chat-margin-notes.js';
 const el = (id) => document.getElementById(id);
@@ -37,6 +32,7 @@ thinkingToggle.onclick = () => {
 };
 let threads = [];
 let selected = null;
+let openingChat = null;
 let busy = false;
 let draftKey = crypto.randomUUID();
 const pendingTurns = new Map();
@@ -101,10 +97,17 @@ function savedContext(thread) {
   return ids.filter((id) => files.has(id) && !deletedDocuments.has(id)).map((id) => files.get(id));
 }
 function setToolMenu(open) {
-  el('chat-tool-menu').hidden = !open;
+  revealPanel(el('chat-tool-menu'), open);
   el('chat-tools').setAttribute('aria-expanded', String(open));
 }
-el('chat-tools').onclick = () => setToolMenu(el('chat-tool-menu').hidden);
+el('chat-tools').onclick = () =>
+  setToolMenu(el('chat-tools').getAttribute('aria-expanded') !== 'true');
+el('chat-tool-menu').addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  setToolMenu(false);
+  el('chat-tools').focus({ preventScroll: true });
+});
 el('chat-tool-menu').addEventListener('click', () => setToolMenu(false));
 el('tool-stats').onclick = () => {
   input.value = '/stats 12 15 18';
@@ -229,6 +232,7 @@ el('word-starter').onclick = () => {
   input.focus();
 };
 function newChat(location = null) {
+  openingChat = null;
   chatLocation = location;
   chatGeneration++;
   switchView('chat');
@@ -268,6 +272,7 @@ document.addEventListener('kanshan:new-project-resource', (e) => {
   if (type === 'chat') newChat({ projectId, folderId });
 });
 function selectThread(id) {
+  openingChat = null;
   const different = selected !== id;
   if (selected !== id) clearSkill();
   chatLocation = null;
@@ -295,8 +300,17 @@ document.addEventListener('kanshan:open-resource', async (e) => {
   if (e.detail.type !== 'chat') return;
   const id = e.detail.id;
   if (!threads.some((t) => t.id === id)) {
-    const before = location.hash;
     const generation = ++chatGeneration;
+    const before = '#chat=' + encodeURIComponent(id);
+    const skeleton = document.createElement('div');
+    skeleton.className = 'chat-history-placeholder';
+    skeleton.setAttribute('aria-hidden', 'true');
+    const lines = document.createElement('span');
+    lines.className = 'chat-response-placeholder';
+    skeleton.append(lines);
+    openingChat = { hash: before, skeleton };
+    switchView('chat', before);
+    draw();
     try {
       await loadThreads();
     } catch (err) {
@@ -317,6 +331,13 @@ el('desk-chat').onclick = () => el('new-chat').click();
 document.addEventListener('kanshan:return-chat', () => {
   switchView('chat', selected ? '#chat=' + encodeURIComponent(selected) : '#chat');
   if (!selected) history.replaceState({ chatLocation }, '');
+});
+document.addEventListener('kanshan:view-changed', ({ detail }) => {
+  if (openingChat && detail.view !== 'chat') {
+    openingChat = null;
+    chatGeneration++;
+    draw({ keepScroll: true });
+  }
 });
 document.addEventListener('kanshan:attach-document', ({ detail }) => {
   if (detail.reuse) document.dispatchEvent(new Event('kanshan:return-chat'));
@@ -340,59 +361,113 @@ document.addEventListener('kanshan:skill-picked', () => {
   if (!selected) history.replaceState({ chatLocation }, '');
   input.focus();
 });
+// Leave matching rows in place, including focus, text selections and open disclosures.
+function syncRows(container, rows) {
+  let next = container.firstElementChild;
+  for (const row of rows) {
+    if (row !== next) container.insertBefore(row, next);
+    else next = next.nextElementSibling;
+  }
+  while (next) {
+    const sibling = next.nextElementSibling;
+    next.remove();
+    next = sibling;
+  }
+}
+
+function drawThreads() {
+  const list = el('threads');
+  const buttons = new Map([...list.children].map((button) => [button.dataset.key, button]));
+  const rows = [];
+  function entry(key, title, current, onClick) {
+    let button = buttons.get(key);
+    if (!button) {
+      button = document.createElement('button');
+      button.dataset.key = key;
+      button.onclick = onClick;
+      if (key.startsWith('chat:')) makeResourceDraggable(button, 'chat', key.slice(5));
+    }
+    if (button.textContent !== title) button.textContent = title;
+    button.classList.toggle('selected', current);
+    rows.push(button);
+  }
+  for (const turn of pendingTurns.values()) {
+    if (!turn.body || turn.body.id) continue;
+    entry(
+      'draft:' + turn.key,
+      turn.body.text.slice(0, 28),
+      turn.key === (selected ?? draftKey),
+      () => {
+        if (selected !== null || draftKey !== turn.key) {
+          newChat(turn.body.location);
+          draftKey = turn.key;
+          contextFiles = [...turn.contextFiles];
+          updateAttachments();
+        } else switchView('chat');
+        history.replaceState({ chatLocation, pendingRequest: turn.body.requestId }, '');
+        draw();
+      },
+    );
+  }
+  for (const t of threads)
+    entry('chat:' + t.id, t.title, t.id === selected, () => selectThread(t.id));
+  syncRows(list, rows);
+}
+
+let renderedThread = null;
+let renderedMessages = [];
+let optimisticUser;
 function draw({ keepScroll = false, reveal = false } = {}) {
-  const thread = threads.find((t) => t.id === selected);
-  const pending = pendingTurns.get(selected ?? draftKey);
-  const hasChat = !!(thread || pending);
+  const opening = openingChat?.hash === location.hash;
+  const thread = !opening && threads.find((t) => t.id === selected);
+  const pending = !opening && pendingTurns.get(selected ?? draftKey);
+  const hasChat = !!(opening || thread || pending);
   const transcript = el('transcript');
-  const scrollTop = transcript.scrollTop;
-  const openThinking = new Set(
-    [...transcript.querySelectorAll('.chat-thinking-details[open]')].map(
-      (item) => item.dataset.turn,
-    ),
-  );
+  const scrollTop = keepScroll ? transcript.scrollTop : 0;
+  transcript.setAttribute('aria-busy', String(opening));
+  el('ask-form').inert = opening;
   document.body.classList.toggle('has-chat', hasChat);
   el('file-resource').dataset.chat = thread?.id || '';
   if (document.body.dataset.view === 'chat') el('file-resource').hidden = !thread;
   el('welcome').hidden = hasChat;
   el('quick-prompts').hidden = hasChat;
-  transcript.replaceChildren();
-  el('threads').replaceChildren();
-  for (const turn of pendingTurns.values()) {
-    if (!turn.body || turn.body.id) continue;
-    const button = document.createElement('button');
-    button.textContent = turn.body.text.slice(0, 28);
-    button.className = turn.key === (selected ?? draftKey) ? 'selected' : '';
-    button.onclick = () => {
-      if (selected !== null || draftKey !== turn.key) {
-        newChat(turn.body.location);
-        draftKey = turn.key;
-        contextFiles = [...turn.contextFiles];
-        updateAttachments();
-      } else switchView('chat');
-      history.replaceState({ chatLocation, pendingRequest: turn.body.requestId }, '');
-      draw();
-    };
-    el('threads').append(button);
-  }
-  for (const t of threads) {
-    const b = document.createElement('button');
-    b.textContent = t.title;
-    b.className = t.id === selected ? 'selected' : '';
-    b.onclick = () => selectThread(t.id);
-    makeResourceDraggable(b, 'chat', t.id);
-    el('threads').append(b);
-  }
+  drawThreads();
+  const rows = opening ? [openingChat.skeleton] : [];
+  const nextMessages = [];
+  const sameThread = renderedThread === (thread?.id ?? null);
   let lastFiles = new Set();
   let turnThinking;
   for (const [index, m] of (thread?.messages || []).entries()) {
-    const p = document.createElement('div');
-    p.className = 'turn ' + m.role;
+    const canContinue =
+      m.role === 'assistant' && m.incomplete === true && m === thread.messages.at(-1) && !pending;
+    const attached = m.attachments?.filter((f) => !lastFiles.has(f.id)) || [];
+    if (m.role === 'user') {
+      turnThinking = m.deepThinking;
+      if (Array.isArray(m.documentIds)) lastFiles = new Set(m.documentIds);
+    }
+    const cached = sameThread && renderedMessages[index];
+    if (
+      cached &&
+      cached.canContinue === canContinue &&
+      (cached.message === m || JSON.stringify(cached.message) === JSON.stringify(m))
+    ) {
+      rows.push(cached.row);
+      nextMessages.push({ message: m, row: cached.row, canContinue });
+      continue;
+    }
+    const useSentRow =
+      m.role === 'user' &&
+      m.requestId &&
+      optimisticUser?.requestId === m.requestId &&
+      optimisticUser.row.firstChild?.textContent === m.text &&
+      optimisticUser.files === JSON.stringify(attached.map((f) => [f.id, f.name]));
+    const p = useSentRow ? optimisticUser.row : document.createElement('div');
+    if (!useSentRow) p.className = 'turn ' + m.role;
     if (m.role === 'assistant') {
       const details = thinkingDetails(m.thinking);
       if (details) {
         details.dataset.turn = thread.id + ':' + index;
-        details.open = openThinking.has(details.dataset.turn);
+        details.open = !!cached?.row?.querySelector('.chat-thinking-details[open]');
         p.append(details);
       }
       const body = document.createElement('div');
@@ -400,7 +475,7 @@ function draw({ keepScroll = false, reveal = false } = {}) {
       body.dataset.messageIndex = index;
       body.append(renderMarkdown(m.text));
       p.append(body);
-      if (reveal && m === thread.messages.at(-1)) revealReply(body);
+      if (reveal && m === thread.messages.at(-1)) p.classList.add('chat-answer-arrived');
       appendSkillTrace(p, m);
       if (m.memoryRefs?.length) {
         const reference = document.createElement('a');
@@ -409,15 +484,10 @@ function draw({ keepScroll = false, reveal = false } = {}) {
         reference.textContent = '参考了学习记忆';
         p.append(reference);
       }
-    } else p.textContent = m.text;
+    } else if (!useSentRow) p.textContent = m.text;
     if (m.role === 'user') {
-      turnThinking = m.deepThinking;
       // Older saved replies repeated the full inherited attachment list on every turn.
-      appendToolsAndSources(p, {
-        ...m,
-        attachments: m.attachments?.filter((f) => !lastFiles.has(f.id)),
-      });
-      if (Array.isArray(m.documentIds)) lastFiles = new Set(m.documentIds);
+      if (!useSentRow) appendToolsAndSources(p, { ...m, attachments: attached });
     } else appendToolsAndSources(p, m);
     if (m.role === 'assistant' && m.reminderReceipt?.agreementId) {
       const links = document.createElement('div');
@@ -428,12 +498,7 @@ function draw({ keepScroll = false, reveal = false } = {}) {
       links.append(link);
       p.append(links);
     }
-    if (
-      m.role === 'assistant' &&
-      m.incomplete === true &&
-      m === thread.messages.at(-1) &&
-      !pending
-    ) {
+    if (canContinue) {
       const status = document.createElement('div');
       status.className = 'chat-incomplete';
       const note = document.createElement('span');
@@ -466,19 +531,35 @@ function draw({ keepScroll = false, reveal = false } = {}) {
       status.append(note, button);
       p.append(status);
     }
-    transcript.append(p);
+    rows.push(p);
+    nextMessages.push({ message: m, row: p, canContinue });
   }
+  renderedThread = thread?.id ?? null;
+  renderedMessages = nextMessages;
   if (pending) {
     if (pending.body && !thread?.messages.some((m) => m.requestId === pending.body.requestId)) {
-      const user = document.createElement('div');
-      user.className = 'turn user';
-      user.textContent = pending.body.text;
-      appendToolsAndSources(user, { attachments: pending.files });
-      transcript.append(user);
+      if (optimisticUser?.requestId !== pending.body.requestId) {
+        const user = document.createElement('div');
+        user.className = 'turn user chat-user-arrived';
+        user.textContent = pending.body.text;
+        appendToolsAndSources(user, { attachments: pending.files });
+        optimisticUser = {
+          row: user,
+          requestId: pending.body.requestId,
+          files: JSON.stringify(pending.files.map((f) => [f.id, f.name])),
+        };
+      }
+      rows.push(optimisticUser.row);
     }
-    transcript.append(pendingReply(pending, () => submitTurn(pending)));
-  }
-  transcript.scrollTop = keepScroll ? scrollTop : transcript.scrollHeight;
+    if (!pending.row || pending.rowError !== pending.error) {
+      pending.row = pendingReply(pending, () => submitTurn(pending));
+      pending.rowError = pending.error;
+    } else paintPhase(pending);
+    rows.push(pending.row);
+  } else optimisticUser = null;
+  syncRows(transcript, rows);
+  if (!keepScroll) transcript.scrollTop = transcript.scrollHeight;
+  else if (transcript.scrollTop !== scrollTop) transcript.scrollTop = scrollTop;
   marginNotes.showThread(thread?.id ?? null);
 }
 async function api() {
@@ -514,7 +595,8 @@ input.onkeydown = (e) => {
 };
 el('ask-form').onsubmit = (e) => {
   e.preventDefault();
-  if (busy || pendingUploads() || !input.value.trim()) return;
+  if (busy || openingChat?.hash === location.hash || pendingUploads() || !input.value.trim())
+    return;
   const skillId = selectedSkillId();
   const files = [...attachments];
   const changed = contextEdited || files.length > 0;
@@ -560,18 +642,22 @@ function finishTurn(turn, t) {
 }
 async function submitTurn(turn) {
   if (busy) return;
+  const retrying = Boolean(turn.error);
   busy = true;
   turn.error = '';
   turn.stage = 'sending';
   pendingTurns.set(turn.key, turn);
   history.replaceState({ ...history.state, pendingRequest: turn.body.requestId }, '');
   updateAttachments();
-  draw();
+  draw({ keepScroll: retrying });
   try {
     const t = await sendChat(turn.body, (stage) => {
       turn.stage = stage;
-      const phase = el('chat-pending')?.querySelector('[data-phase]');
-      if (phase && (selected ?? draftKey) === turn.key) phase.textContent = phaseLabel(stage);
+      if (!turn.phaseFrame)
+        turn.phaseFrame = requestAnimationFrame(() => {
+          turn.phaseFrame = 0;
+          paintPhase(turn);
+        });
     });
     finishTurn(turn, t);
   } catch (err) {
@@ -582,9 +668,16 @@ async function submitTurn(turn) {
       draw({ keepScroll: true });
     }
   } finally {
+    cancelAnimationFrame(turn.phaseFrame);
+    turn.phaseFrame = 0;
     busy = false;
     updateAttachments();
   }
+}
+function paintPhase(turn) {
+  const label = turn.row?.querySelector('[data-phase]');
+  const text = phaseLabel(turn.stage);
+  if (label && label.textContent !== text) label.textContent = text;
 }
 const restoringRequest = history.state?.pendingRequest;
 async function restoreTurn() {

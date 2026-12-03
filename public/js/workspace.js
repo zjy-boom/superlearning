@@ -33,14 +33,68 @@ let branch = null;
 let model = false;
 let pending = false;
 const retries = new Map();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let finishViewMotion;
+
+// Keep the original panel alive for its exit without reserving a second layout slot.
+// Its hidden / inert state changes immediately so keyboard and route handlers see
+// the new page even while the previous page's last frame is fading.
+function changePanel(previous, next) {
+  finishViewMotion?.();
+  const animate = document.body.dataset.view && !reducedMotion.matches && next.animate;
+  const rect = animate ? previous.getBoundingClientRect() : null;
+  const display = rect && getComputedStyle(previous).display;
+  const moveFocus = previous.contains(document.activeElement);
+  previous.hidden = true;
+  next.hidden = false;
+  if (moveFocus) {
+    const heading = next.querySelector('h1, h2') || el('view-title');
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+  if (!rect?.width || !rect.height) return;
+  previous.inert = true;
+  for (const [key, value] of Object.entries({
+    x: rect.left + 'px',
+    y: rect.top + 'px',
+    w: rect.width + 'px',
+    h: rect.height + 'px',
+    display,
+  }))
+    previous.style.setProperty('--route-' + key, value);
+  previous.classList.add('workspace-leaving');
+  const timing = { easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+  const exit = previous.animate([{ opacity: 1 }, { opacity: 0 }], {
+    ...timing,
+    duration: 250,
+    fill: 'forwards',
+  });
+  const enter = next.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, duration: 280 });
+  const finish = () => {
+    if (finishViewMotion !== finish) return;
+    finishViewMotion = null;
+    previous.classList.remove('workspace-leaving');
+    for (const key of ['x', 'y', 'w', 'h', 'display'])
+      previous.style.removeProperty('--route-' + key);
+    previous.inert = false;
+    exit.cancel();
+    enter.cancel();
+  };
+  finishViewMotion = finish;
+  enter.addEventListener('finish', finish, { once: true });
+}
+reducedMotion.addEventListener('change', () => {
+  if (reducedMotion.matches) finishViewMotion?.();
+});
 
 export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
   if (view !== next) {
+    changePanel(el(view + '-view'), el(next + '-view'));
     epoch++;
     lock(false);
   }
   view = next;
-  for (const key of Object.keys(views)) el(key + '-view').hidden = next !== key;
+  el(next + '-view').hidden = false;
   el('view-title').textContent = views[next];
   for (const [id, active] of [
     ['home-nav', ['desk', 'reader', 'setup', 'hub', 'notebook', 'documents'].includes(next)],
@@ -310,7 +364,14 @@ function inspectSelection() {
   selectionButton.style.left = Math.max(8, Math.min(innerWidth - 94, r.left)) + 'px';
   selectionButton.style.top = Math.max(8, Math.min(innerHeight - 44, r.top - 42)) + 'px';
 }
-document.addEventListener('selectionchange', inspectSelection);
+let selectionFrame = 0;
+document.addEventListener('selectionchange', () => {
+  if (view === 'reader' && !selectionFrame)
+    selectionFrame = requestAnimationFrame(() => {
+      selectionFrame = 0;
+      inspectSelection();
+    });
+});
 selectionButton.onpointerdown = (e) => e.preventDefault();
 selectionButton.onclick = () => {
   if (selectedText) selectQuote(selectedText);

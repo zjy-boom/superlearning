@@ -107,16 +107,27 @@ export function createChatMarginNotes() {
   const status = panel.querySelector('[role=status]');
   const action = button('问这句', 'margin-note-action');
   const customHighlights = Boolean(window.CSS?.highlights && typeof Highlight === 'function');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motionCurve = 'cubic-bezier(0.22, 1, 0.36, 1)';
   action.id = 'chat-margin-ask';
   action.setAttribute('aria-controls', panel.id);
   action.hidden = true;
+  action.inert = true;
   document.body.append(action);
   const chats = new Map();
   let chatId = null;
   let active = null;
   let candidate = null;
+  let selectionRange = null;
+  let selectionDirty = false;
   let ranges = new Map();
   let frame = 0;
+  let panelMotion = null;
+  let displayedNote = null;
+  const displayedAnswers = new Map();
+  let scrollTurn = null;
+  let actionSize = null;
+  let actionMotion = null;
 
   const current = () => chats.get(chatId);
   const bodyFor = (index) =>
@@ -128,9 +139,36 @@ export function createChatMarginNotes() {
     status.textContent = text;
   }
 
+  function setActionVisible(visible) {
+    if (action.inert === !visible) return;
+    const opacity = action.hidden ? '0' : getComputedStyle(action).opacity;
+    const from = visible && !actionMotion ? '0' : opacity;
+    actionMotion?.cancel();
+    actionMotion = null;
+    action.inert = !visible;
+    if (reducedMotion.matches || !action.animate) {
+      action.hidden = !visible;
+      return;
+    }
+    action.hidden = false;
+    const motion = action.animate([{ opacity: from }, { opacity: visible ? 1 : 0 }], {
+      duration: visible ? 180 : 150,
+      easing: motionCurve,
+      fill: 'both',
+    });
+    actionMotion = motion;
+    motion.onfinish = () => {
+      if (actionMotion !== motion) return;
+      actionMotion = null;
+      action.hidden = !visible;
+      motion.cancel();
+    };
+  }
+
   function hideAction() {
-    action.hidden = true;
+    setActionVisible(false);
     candidate = null;
+    selectionRange = null;
   }
 
   function updateSelection() {
@@ -145,52 +183,76 @@ export function createChatMarginNotes() {
       return hideAction();
     const anchor = getAnchor(range, body);
     if (!anchor) return hideAction();
-    const rect = range.getBoundingClientRect();
-    const viewport = transcript.getBoundingClientRect();
-    if (!rect.width || rect.bottom < viewport.top || rect.top > viewport.bottom)
-      return hideAction();
     candidate = anchor;
-    action.textContent = anchor.quote.length > 1200 ? '请选短一些（最多 1200 字）' : '问这句';
+    selectionRange = range.cloneRange();
+    const label = anchor.quote.length > 1200 ? '请选短一些（最多 1200 字）' : '问这句';
+    if (action.textContent !== label) {
+      action.textContent = label;
+      actionSize = null;
+    }
     action.disabled = anchor.quote.length > 1200;
-    action.hidden = false;
-    const first = [...range.getClientRects()].find((r) => r.width && r.bottom > viewport.top);
-    const near = first || rect;
-    action.style.left =
-      Math.max(
-        8,
-        Math.min(
-          near.right - action.offsetWidth,
-          document.documentElement.clientWidth - action.offsetWidth - 8,
-        ),
-      ) + 'px';
-    const above = near.top - action.offsetHeight - 6;
-    action.style.top =
-      Math.max(
-        4,
-        Math.min(
-          above >= 4 ? above : near.bottom + 6,
-          window.innerHeight - action.offsetHeight - 4,
-        ),
-      ) + 'px';
   }
 
   function align() {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      if (active && !panel.hidden) {
-        const range = ranges.get(active);
-        const top = range?.getBoundingClientRect().top;
-        if (Number.isFinite(top)) {
-          canvas.style.setProperty(
-            '--margin-anchor-y',
-            top - canvas.getBoundingClientRect().top + 'px',
-          );
-          canvas.style.setProperty('--margin-anchor-viewport-y', top + 'px');
-        }
-        canvas.style.setProperty('--margin-note-height', panel.offsetHeight + 'px');
+      if (selectionDirty) {
+        selectionDirty = false;
+        updateSelection();
       }
-      if (!action.hidden) updateSelection();
+      // Measure once per frame. Scrolling reuses the selected range and never
+      // re-scans the Markdown before it to compute canonical offsets.
+      let noteY = null;
+      let triggerPosition = null;
+      if (active && !panel.hidden) {
+        const top = ranges.get(active)?.getBoundingClientRect().top;
+        if (Number.isFinite(top)) {
+          const bounds = canvas.getBoundingClientRect();
+          noteY = Math.round(
+            Math.max(12, Math.min(top - bounds.top - 16, bounds.height - panel.offsetHeight - 12)),
+          );
+        }
+      }
+      if (candidate && selectionRange) {
+        const viewport = transcript.getBoundingClientRect();
+        const near = [...selectionRange.getClientRects()].find(
+          (r) => r.width && r.bottom > viewport.top && r.top < viewport.bottom,
+        );
+        if (near) {
+          // Measure only when the label changes, not on each pointer or scroll.
+          if (!actionSize) {
+            action.hidden = false;
+            actionSize = { width: action.offsetWidth, height: action.offsetHeight };
+          }
+          const x = Math.max(
+            8,
+            Math.min(
+              near.right - actionSize.width,
+              document.documentElement.clientWidth - actionSize.width - 8,
+            ),
+          );
+          const above = near.top - actionSize.height - 6;
+          const y = Math.max(
+            4,
+            Math.min(
+              above >= 4 ? above : near.bottom + 6,
+              window.innerHeight - actionSize.height - 4,
+            ),
+          );
+          triggerPosition = [Math.round(x), Math.round(y)];
+        }
+      }
+      if (noteY !== null) panel.style.setProperty('--margin-position-y', noteY + 'px');
+      if (triggerPosition) {
+        action.style.setProperty('--ask-x', triggerPosition[0] + 'px');
+        action.style.setProperty('--ask-y', triggerPosition[1] + 'px');
+        setActionVisible(true);
+      } else setActionVisible(false);
+      if (scrollTurn?.isConnected) {
+        history.scrollTop = scrollTurn.offsetTop;
+      }
+      scrollTurn = null;
     });
   }
 
@@ -266,23 +328,45 @@ export function createChatMarginNotes() {
   function renderPanel() {
     if (!active) return;
     const note = active;
-    panel.querySelector('blockquote').textContent = note.quote;
-    history.replaceChildren();
+    const switched = displayedNote !== note;
+    if (switched) {
+      displayedNote = note;
+      displayedAnswers.clear();
+      history.replaceChildren();
+      panel.querySelector('blockquote').textContent = note.quote;
+    }
     const turns = note.pending ? [...note.turns, { question: note.pending }] : note.turns;
-    for (const { question, answer } of turns) {
-      const turn = document.createElement('div');
-      turn.className = 'margin-note-turn';
-      const q = document.createElement('p');
-      q.className = 'margin-note-question';
-      q.textContent = question;
-      turn.append(q);
-      if (answer) {
-        const reply = document.createElement('div');
-        reply.className = 'margin-note-answer chat-markdown';
-        reply.append(renderMarkdown(answer));
-        turn.append(reply);
+    panel.classList.toggle('has-turns', turns.length > 0);
+    panel.classList.toggle('awaiting-answer', !!note.pending);
+    for (let i = 0; i < turns.length; i++) {
+      const { question, answer } = turns[i];
+      let turn = history.children[i];
+      if (!turn) {
+        turn = document.createElement('div');
+        turn.className = 'margin-note-turn';
+        const q = document.createElement('p');
+        q.className = 'margin-note-question';
+        q.textContent = question;
+        const content = document.createElement('div');
+        turn.append(q, content);
+        history.append(turn);
+        scrollTurn = turn;
       }
-      history.append(turn);
+      if (displayedAnswers.has(i) && displayedAnswers.get(i) === answer) continue;
+      displayedAnswers.set(i, answer);
+      const content = turn.lastElementChild;
+      if (answer) {
+        content.className = 'margin-note-answer chat-markdown';
+        content.removeAttribute('aria-hidden');
+        content.replaceChildren(renderMarkdown(answer));
+      } else {
+        content.className = 'margin-note-skeleton';
+        content.setAttribute('aria-hidden', 'true');
+      }
+    }
+    while (history.children.length > turns.length) {
+      displayedAnswers.delete(history.children.length - 1);
+      history.lastElementChild.remove();
     }
     const full = note.turns.length >= 20;
     input.value = note.pending ? '' : note.draft;
@@ -291,10 +375,62 @@ export function createChatMarginNotes() {
     send.disabled = !!note.pending || full || !note.draft.trim();
     send.textContent = note.error ? '重试' : note.turns.length ? '追问' : '提问';
     showStatus(note.pending ? '助教正在回答…' : full ? '这条旁批已达到 20 轮。' : note.error);
-    const last = history.lastElementChild;
-    if (last)
-      history.scrollTop += last.getBoundingClientRect().top - history.getBoundingClientRect().top;
     align();
+  }
+
+  function animatePanel(enter, done) {
+    const previous = panelMotion;
+    const inFlight = previous && {
+      opacity: getComputedStyle(panel).opacity,
+      transform: getComputedStyle(panel).transform,
+    };
+    if (previous) previous.cancel();
+    panelMotion = null;
+    if (reducedMotion.matches || !panel.animate) {
+      done?.();
+      return;
+    }
+    const resting = { opacity: 1, transform: 'translate3d(0, var(--note-y, 0px), 0)' };
+    const folded = {
+      opacity: 0,
+      transform: 'translate3d(0, calc(var(--note-y, 0px) + 9px), 0) scale(.987)',
+    };
+    const motion = panel.animate(
+      [inFlight || (enter ? folded : resting), enter ? resting : folded],
+      { duration: 280, easing: motionCurve, fill: 'both' },
+    );
+    panelMotion = motion;
+    motion.onfinish = () => {
+      if (panelMotion !== motion) return;
+      panelMotion = null;
+      done?.();
+      motion.cancel();
+    };
+  }
+
+  const readingMotion = new Map();
+  function setReadingLayout(opened) {
+    if (canvas.classList.contains('margin-note-open') === opened) return;
+    const animated = !reducedMotion.matches && !canvas.hidden && transcript.animate;
+    const from = animated ? transcript.getBoundingClientRect().left : 0;
+    for (const motion of readingMotion.values()) motion.cancel();
+    readingMotion.clear();
+    canvas.classList.toggle('margin-note-open', opened);
+    if (!animated) return;
+    // Let the column wrap once at its destination size. Only its visual
+    // displacement is animated; no width, margin or inset is tweened.
+    const delta = from - transcript.getBoundingClientRect().left;
+    if (Math.abs(delta) < 1) return;
+    for (const item of [transcript, document.getElementById('ask-form')]) {
+      const motion = item.animate(
+        [{ transform: 'translateX(' + delta + 'px)' }, { transform: 'translateX(0)' }],
+        { duration: 280, easing: motionCurve },
+      );
+      readingMotion.set(item, motion);
+      motion.onfinish = () => {
+        if (readingMotion.get(item) === motion) readingMotion.delete(item);
+      };
+    }
   }
 
   function open(note, reveal = false) {
@@ -302,24 +438,52 @@ export function createChatMarginNotes() {
     const notes = current().notes;
     const existing = notes.get(keyFor(note));
     if (!existing) notes.set(keyFor(note), { ...note, turns: [], draft: '' });
-    if (active && active !== existing) close(false);
+    const wasActive = !!active;
+    if (
+      active &&
+      active !== existing &&
+      !active.id &&
+      !active.draft &&
+      !active.pending &&
+      !active.error
+    )
+      notes.delete(keyFor(active));
     active = notes.get(keyFor(note));
     hideAction();
     window.getSelection()?.removeAllRanges();
     panel.hidden = false;
-    canvas.classList.add('margin-note-open');
+    panel.inert = false;
+    setReadingLayout(true);
     drawMarks();
     renderPanel();
     if (reveal) revealAnchor(active);
+    if (!wasActive) animatePanel(true);
     input.focus({ preventScroll: true });
   }
 
-  function close(focus) {
+  function close(focus, animate = true) {
     const previous = active;
-    if (!previous) return;
+    const finish = () => {
+      panel.hidden = true;
+      panel.inert = false;
+      setReadingLayout(false);
+    };
+    if (!previous) {
+      if (!animate && !panel.hidden) {
+        panelMotion?.cancel();
+        panelMotion = null;
+        finish();
+      }
+      return;
+    }
     active = null;
-    panel.hidden = true;
-    canvas.classList.remove('margin-note-open');
+    panel.inert = true;
+    if (animate) animatePanel(false, finish);
+    else {
+      panelMotion?.cancel();
+      panelMotion = null;
+      finish();
+    }
     if (!previous.id && !previous.draft && !previous.pending && !previous.error)
       current()?.notes.delete(keyFor(previous));
     drawMarks();
@@ -358,7 +522,7 @@ export function createChatMarginNotes() {
 
   function showThread(id) {
     if (id !== chatId) {
-      close(false);
+      close(false, false);
       hideAction();
       chatId = id;
       if (id) {
@@ -373,7 +537,10 @@ export function createChatMarginNotes() {
   action.onclick = () => {
     if (candidate && !action.disabled) open(candidate);
   };
-  document.addEventListener('selectionchange', updateSelection);
+  document.addEventListener('selectionchange', () => {
+    selectionDirty = true;
+    align();
+  });
   transcript.addEventListener('click', (event) => {
     if (!window.getSelection()?.isCollapsed || event.target.closest('a,button')) return;
     const body = event.target.closest('.chat-markdown[data-message-index]');
@@ -397,7 +564,7 @@ export function createChatMarginNotes() {
   panel.querySelector('.margin-note-close').onclick = () => close(true);
   document.addEventListener('keydown', (event) => {
     if (canvas.hidden || event.isComposing) return;
-    if (event.key === 'Escape' && !action.hidden) {
+    if (event.key === 'Escape' && !action.inert) {
       event.preventDefault();
       hideAction();
       window.getSelection()?.removeAllRanges();
@@ -405,7 +572,7 @@ export function createChatMarginNotes() {
       event.preventDefault();
       close(true);
     } else if (
-      !action.hidden &&
+      !action.inert &&
       !action.disabled &&
       candidate &&
       event.key === 'Enter' &&
@@ -414,7 +581,7 @@ export function createChatMarginNotes() {
       event.preventDefault();
       open(candidate);
     } else if (
-      !action.hidden &&
+      !action.inert &&
       !action.disabled &&
       candidate &&
       event.key === 'Tab' &&
@@ -455,7 +622,7 @@ export function createChatMarginNotes() {
     note.pending = question;
     note.error = '';
     renderPanel();
-    drawMarks();
+    if (!linkFor(note)) drawMarks();
     try {
       const saved = await request(endpoint, {
         method: 'POST',
@@ -469,20 +636,26 @@ export function createChatMarginNotes() {
       note.error = error instanceof TypeError ? '连接中断，问题已保留，可以重试。' : error.message;
     } finally {
       note.pending = '';
-      if (chatId === id) drawMarks();
       if (active === note) renderPanel();
     }
   };
   transcript.addEventListener('scroll', align, { passive: true });
   window.addEventListener('resize', align);
   window.visualViewport?.addEventListener('resize', align);
+  reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches) {
+      panelMotion?.finish();
+      actionMotion?.finish();
+      for (const motion of readingMotion.values()) motion.finish();
+    }
+  });
   const observer = new ResizeObserver(align);
   observer.observe(canvas);
   observer.observe(panel);
   document.addEventListener('kanshan:view-changed', ({ detail }) => {
     if (detail.view !== 'chat') {
       hideAction();
-      close(false);
+      close(false, false);
     }
   });
   return { showThread };

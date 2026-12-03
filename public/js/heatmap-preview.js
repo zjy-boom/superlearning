@@ -38,6 +38,10 @@ export function createHeatPreview(root, { open, retry, duration, level }) {
   let lastLog;
   let lastToday;
   return function update(log, today, error) {
+    root.toggleAttribute('data-loading', !log && !error);
+    body.hidden = !log && error;
+    body.inert = !log;
+    body.setAttribute('aria-hidden', String(!log));
     again.hidden = !error;
     status.hidden = !!log && !error;
     status.textContent = error
@@ -47,15 +51,15 @@ export function createHeatPreview(root, { open, retry, duration, level }) {
       : log
         ? ''
         : '正在读取学习记录…';
-    if (!log || (lastLog === log && lastToday === today)) return;
+    if (lastLog === log && lastToday === today) return;
     lastLog = log;
     lastToday = today;
-    const total = (date) => (log.timedMs[date] || 0) + (log.manualMinutes[date] || 0) * 60_000;
+    const total = (date) => (log?.timedMs[date] || 0) + (log?.manualMinutes[date] || 0) * 60_000;
     const dates = datesEndingThisWeek(today);
     const stats = element('div', '', 'hp-stats');
     const sum = dates.reduce((ms, date) => ms + (date <= today ? total(date) : 0), 0);
     stats.append(
-      element('span', log.active ? '今日已记录 · 计时中' : '今日已记录', 'hp-caption'),
+      element('span', log?.active ? '今日已记录 · 计时中' : '今日已记录', 'hp-caption'),
       element('strong', duration(total(today)), 'hp-value'),
       element('span', '近 12 周共 ' + duration(sum), 'hp-period'),
     );

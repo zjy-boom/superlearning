@@ -18,6 +18,11 @@ let clock;
 let lastSync = 0;
 let syncError = false;
 let requestedDay;
+let requestVersion = 0;
+let refreshing = false;
+let gridMonth = '';
+let manualDate = '';
+let lastManual = '';
 const duration = (ms) => {
   const minutes = Math.floor(ms / 60000);
   if (!minutes) return ms > 0 ? '不足 1 分钟' : '0 分钟';
@@ -45,46 +50,65 @@ function updatePreviews() {
   previews.forEach((render) => render(log, date, syncError));
 }
 function tick() {
-  el('clock-readout').textContent = log?.active
+  const label = log?.active
     ? '计时中 · ' + duration(Math.max(0, Date.now() - log.active.at))
     : '未在计时';
+  if (el('clock-readout').textContent !== label) el('clock-readout').textContent = label;
 }
-function draw() {
-  if (!log) return;
+function drawMonth(grid) {
   const [y, m] = month.split('-').map(Number);
   const start = new Date(Date.UTC(y, m - 1, 1));
   const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
   el('time-month').textContent = y + ' 年 ' + m + ' 月';
-  const grid = el('heat-days');
-  grid.replaceChildren();
+  const cells = document.createDocumentFragment();
   for (const name of '一二三四五六日') {
     const w = document.createElement('span');
     w.textContent = name;
-    grid.append(w);
+    cells.append(w);
   }
-  for (let i = 0; i < (start.getUTCDay() + 6) % 7; i++) grid.append(document.createElement('i'));
-  let sum = 0,
-    days = 0;
+  for (let i = 0; i < (start.getUTCDay() + 6) % 7; i++) cells.append(document.createElement('i'));
   for (let n = 1; n <= count; n++) {
-    const date = month + '-' + String(n).padStart(2, '0'),
-      ms = total(date);
-    sum += ms;
-    if (ms > 0) days++;
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = n;
-    b.disabled = date > today() || busy;
-    b.dataset.level = level(ms);
-    b.setAttribute('aria-pressed', String(date === selected));
-    b.title = date + ' · ' + duration(ms);
-    b.setAttribute('aria-label', b.title);
-    b.onclick = () => {
-      selected = date;
-      el('time-note').textContent = '';
-      draw();
-    };
-    grid.append(b);
+    b.dataset.date = month + '-' + String(n).padStart(2, '0');
+    cells.append(b);
   }
+  grid.replaceChildren(cells);
+  gridMonth = month;
+}
+el('heat-days').addEventListener('click', (event) => {
+  const day = event.target.closest('button[data-date]');
+  if (!day || day.disabled || day.dataset.date === selected) return;
+  selected = day.dataset.date;
+  el('time-note').textContent = '';
+  draw();
+});
+function draw() {
+  const grid = el('heat-days');
+  if (gridMonth !== month) drawMonth(grid);
+  grid.toggleAttribute('data-loading', !log);
+  const currentDay = today();
+  let sum = 0,
+    days = 0;
+  for (const b of grid.querySelectorAll('button[data-date]')) {
+    const date = b.dataset.date;
+    const ms = log ? total(date) : 0;
+    sum += ms;
+    if (ms > 0) days++;
+    const shade = String(level(ms));
+    const pressed = String(date === selected);
+    const description = date + ' · ' + (log ? duration(ms) : '正在读取');
+    if (b.dataset.level !== shade) b.dataset.level = shade;
+    const disabled = !log || date > currentDay || busy;
+    if (b.disabled !== disabled) b.disabled = disabled;
+    if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+    if (b.title !== description) {
+      b.title = description;
+      b.setAttribute('aria-label', description);
+    }
+  }
+  if (!log) return;
   el('month-total').textContent = duration(sum);
   el('study-days').textContent = days + ' 天';
   el('next-month').disabled = busy || month >= today().slice(0, 7);
@@ -97,7 +121,11 @@ function draw() {
     duration(log.timedMs[selected] || 0) +
     ' · 补记 ' +
     duration((log.manualMinutes[selected] || 0) * 60000);
-  el('manual-minutes').value = log.manualMinutes[selected] || 0;
+  const field = el('manual-minutes');
+  const manual = String(log.manualMinutes[selected] || 0);
+  if (manualDate !== selected || field.value === lastManual) field.value = manual;
+  manualDate = selected;
+  lastManual = manual;
   el('toggle-time').textContent = log.active ? '结束并记入' : '开始计时';
   el('discard-time').hidden = !log.active;
   if (!log.active) el('discard-check').hidden = true;
@@ -110,9 +138,20 @@ function move(delta) {
   draw();
 }
 async function sync(body) {
-  if (busy) return;
-  busy = true;
-  page.querySelectorAll('button,input').forEach((b) => (b.disabled = true));
+  if (busy || (!body && refreshing)) return;
+  const version = ++requestVersion;
+  refreshing = !body;
+  busy = !!body;
+  const previous = log;
+  if (body && log) {
+    if (body.kind === 'manual')
+      log = { ...log, manualMinutes: { ...log.manualMinutes, [body.date]: body.minutes } };
+    else log = { ...log, active: body.kind === 'start' ? { at: Date.now(), zone } : null };
+    draw();
+    updatePreviews();
+  }
+  if (body || !log) page.querySelectorAll('button,input').forEach((b) => (b.disabled = true));
+  page.setAttribute('aria-busy', 'true');
   el('time-note').textContent = '';
   try {
     const res = await fetch(
@@ -126,14 +165,20 @@ async function sync(body) {
         : { cache: 'no-store' },
     );
     const data = await res.json();
+    if (version !== requestVersion) return;
     if (!res.ok) {
       if (res.status === 409) {
         const fresh = await fetch('/api/companion/time', { cache: 'no-store' });
-        if (fresh.ok) log = await fresh.json();
+        if (fresh.ok) {
+          log = await fresh.json();
+          throw Object.assign(new Error(data.error || '记录已更新，请核对。'), {
+            reconciled: true,
+          });
+        }
       }
       throw new Error(data.error || '读取失败。');
     }
-    log = data;
+    if (!log || JSON.stringify(log) !== JSON.stringify(data)) log = data;
     lastSync = Date.now();
     syncError = false;
     if (body)
@@ -144,13 +189,21 @@ async function sync(body) {
             ? '已放弃本次计时。'
             : '已保存。';
   } catch (err) {
+    if (version !== requestVersion) return;
+    if (!err.reconciled) log = previous;
     syncError = true;
     el('time-note').textContent = err.message || '连接失败。';
   } finally {
-    busy = false;
-    page.querySelectorAll('button,input').forEach((b) => (b.disabled = !log));
-    draw();
-    updatePreviews();
+    if (version === requestVersion) {
+      busy = false;
+      refreshing = false;
+      page.removeAttribute('aria-busy');
+      page.querySelectorAll('button,input').forEach((b) => (b.disabled = !log));
+      draw();
+      if (body?.kind === 'manual' && syncError && selected === body.date)
+        el('manual-minutes').value = body.minutes;
+      updatePreviews();
+    }
   }
 }
 el('open-time').onclick = () => switchView('time');

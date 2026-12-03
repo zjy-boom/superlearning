@@ -839,15 +839,6 @@ details[open] > summary::after {
     padding-inline: 14px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  button,
-  a,
-  summary {
-    transition:
-      background 0.12s ease,
-      color 0.12s ease;
-  }
-}
 .review-entry {
   max-width: 34rem;
   margin: 7vh auto;
@@ -866,6 +857,9 @@ details[open] > summary::after {
   display: grid;
   gap: 0.7rem;
   margin-top: 1.5rem;
+}
+#review-error {
+  min-block-size: 1.6em;
 }
 #phone-settings {
   margin: 0.65rem 0;

@@ -128,11 +128,27 @@ function exportPanel(state, section, card) {
       .slice(0, 65) || '看山复习';
   const suffix = crypto.randomUUID().slice(0, 8);
   const name = baseName + '-' + suffix;
+  let frame = 0;
+  let noteValue;
+  let vaultValue;
+  let content;
+  let changedSection = true;
   function sync() {
-    const content = reviewText(state, section, card, notes.value);
-    preview.textContent = content;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    const changedNote = changedSection || noteValue !== notes.value;
+    if (changedNote) {
+      noteValue = notes.value;
+      const next = reviewText(state, section, card, noteValue);
+      if (next !== content) preview.textContent = next;
+      content = next;
+      changedSection = false;
+    }
+    const target = vault.value.trim();
+    if (!changedNote && target === vaultValue) return content;
+    vaultValue = target;
     const params = { name, content };
-    if (vault.value.trim()) params.vault = vault.value.trim();
+    if (target) params.vault = target;
     const uri =
       'obsidian://new?' +
       Object.entries(params)
@@ -142,9 +158,24 @@ function exportPanel(state, section, card) {
     tooLong.hidden = !open.hidden;
     if (open.hidden) open.removeAttribute('href');
     else open.href = uri;
+    return content;
   }
+  function schedule() {
+    if (frame || !details.open) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (details.open && details.isConnected) sync();
+    });
+  }
+  function prepareLink(event) {
+    sync();
+    if (open.hidden) event.preventDefault();
+  }
+  open.addEventListener('click', prepareLink);
+  open.addEventListener('auxclick', prepareLink);
+  open.addEventListener('contextmenu', prepareLink);
   const download = button('下载 Markdown', () => {
-    const blob = new Blob([reviewText(state, section, card, notes.value)], {
+    const blob = new Blob([sync()], {
       type: 'text/markdown;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -156,13 +187,14 @@ function exportPanel(state, section, card) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   });
-  notes.oninput = sync;
-  vault.oninput = sync;
+  notes.oninput = schedule;
+  vault.oninput = schedule;
   details.addEventListener('toggle', () => {
     if (details.open) sync();
   });
   details.addEventListener('nb-refresh', () => {
-    if (details.open) sync();
+    changedSection = true;
+    schedule();
   });
   actions.append(open, download);
   panel.append(noteLabel, preview, vaultLabel, actions, tooLong);
