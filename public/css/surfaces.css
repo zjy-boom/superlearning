@@ -213,8 +213,16 @@
   flex-shrink: 0;
 }
 .agent-sidebar #threads {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
   max-height: 26vh;
   min-height: 0;
+}
+.agent-sidebar #threads > button {
+  min-block-size: 32px;
+  padding-block: 5px;
+  line-height: 1.5;
+  align-content: center;
 }
 .agent-sidebar .side-bottom {
   margin-top: auto;
