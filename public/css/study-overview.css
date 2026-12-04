@@ -162,6 +162,10 @@
 .agent-shell:not(.has-chat) #chat-view > * {
   flex-shrink: 0;
 }
+/* The saved thread's own loading state takes over when its route is restored. */
+.agent-shell.restoring-chat:not([data-view]) :is(#welcome, #ask-form) {
+  visibility: hidden;
+}
 .agent-shell:not(.has-chat) #ask-form {
   position: relative;
   display: grid;

@@ -35,14 +35,7 @@ for (const card of glanceCards) {
   });
 }
 const studyDates = document.querySelectorAll('[data-study-date]');
-const greetings = [
-  [0, '夜深了，同桌'],
-  [5, '早上好，同桌'],
-  [11, '中午好，同桌'],
-  [14, '下午好，同桌'],
-  [18, '晚上好，同桌'],
-  [22, '夜深了，同桌'],
-];
+const welcomeGreeting = document.querySelector('kanshan-greeting');
 const dayLabel = new Intl.DateTimeFormat('zh-CN', {
   month: 'long',
   day: 'numeric',
@@ -50,10 +43,7 @@ const dayLabel = new Intl.DateTimeFormat('zh-CN', {
 });
 function updateStudyDate() {
   const date = new Date();
-  const [, hello] = greetings.findLast(([hour]) => hour <= date.getHours());
-  if (byId('welcome-greeting').textContent !== hello) {
-    byId('welcome-greeting').textContent = hello;
-  }
+  welcomeGreeting?.refresh?.(date);
   for (const field of studyDates) {
     const label = dayLabel.format(date);
     if (field.textContent !== label) {

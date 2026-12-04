@@ -11,9 +11,10 @@ let chatLocation = location.hash === '#chat' ? (history.state?.chatLocation ?? n
 let chatGeneration = 0;
 let loadingThreads;
 const input = el('ask');
+const welcomePlaceholder = input.placeholder;
 const toolMenu = el('chat-tool-menu');
 const toolbar = el('ask-form').querySelector('.ask-tools');
-const studyAction = toolbar.querySelector('.study-open');
+const studyAction = el('chat-study-action');
 const marginNotes = createChatMarginNotes();
 const thinkingToggle = el('chat-thinking');
 const thinkingKey = 'kanshan.chat.deepThinking';
@@ -113,9 +114,8 @@ function configureComposer(hasChat) {
     toolMenu.prepend(el('chat-upload'), thinkingToggle, studyAction);
   }
   input.rows = hasChat ? 2 : 1;
-  input.placeholder = hasChat ? '聊聊你正学到哪儿，也可以问我别的事…' : '有问题，随时问';
+  input.placeholder = hasChat ? '聊聊你正学到哪儿，也可以问我别的事…' : welcomePlaceholder;
 }
-configureComposer(false);
 el('chat-tools').onclick = (event) => {
   const open = el('chat-tools').getAttribute('aria-expanded') !== 'true';
   setToolMenu(open);

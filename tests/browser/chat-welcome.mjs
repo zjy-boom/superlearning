@@ -23,6 +23,77 @@ async function assertWelcome(page, greeting) {
   assert.equal(await welcome.getByRole('link').count(), 0);
 }
 
+async function visibleWelcome(page) {
+  return page.locator('#ask-form').evaluate((form) => {
+    const bounds = form.getBoundingClientRect();
+    return {
+      greeting: document.getElementById('welcome-greeting').innerText,
+      placeholder: document.getElementById('ask').placeholder,
+      uploadVisible: document.getElementById('chat-upload').getClientRects().length > 0,
+      agreementVisible: form.querySelector('.study-open').getClientRects().length > 0,
+      top: bounds.y,
+      height: bounds.height,
+    };
+  });
+}
+
+// Stop independently at the static HTML, initialized UI and restored chat list.
+async function loadInStages(page, navigate, observe) {
+  const scripts = /\/js\/(?:agent|companion)\.js$/;
+  const chats = '**/api/companion/chats';
+  const modules = Promise.withResolvers();
+  const data = Promise.withResolvers();
+  const holdModule = async (route) => {
+    await modules.promise;
+    await route.continue();
+  };
+  const holdChats = async (route) => {
+    await data.promise;
+    await route.fallback();
+  };
+  await page.route(scripts, holdModule);
+  await page.route(chats, holdChats);
+  try {
+    await navigate();
+    await page.locator('#ask-send').waitFor({ state: 'attached' });
+    const first = await observe();
+    modules.resolve();
+    await page.waitForLoadState('domcontentloaded');
+    const waiting = await observe();
+    const response = page.waitForResponse((r) => r.url().endsWith('/api/companion/chats'));
+    data.resolve();
+    await response;
+    await page.locator('#threads button[data-key="chat:sample"]').waitFor({ state: 'attached' });
+    return { first, waiting };
+  } finally {
+    modules.resolve();
+    data.resolve();
+    await page.unroute(scripts, holdModule);
+    await page.unroute(chats, holdChats);
+  }
+}
+
+async function checkFirstPaint(page, navigate, greeting) {
+  const stages = await loadInStages(page, navigate, () => visibleWelcome(page));
+  const ready = await visibleWelcome(page);
+  for (const [phase, { top, height, ...content }] of Object.entries({ ...stages, ready })) {
+    assert.deepEqual(
+      content,
+      {
+        greeting,
+        placeholder: '有问题，随时问',
+        uploadVisible: false,
+        agreementVisible: false,
+      },
+      phase,
+    );
+    assert(
+      Math.abs(top - ready.top) < 1 && Math.abs(height - ready.height) < 1,
+      phase + ' composer moved: ' + JSON.stringify({ top, height, ready }),
+    );
+  }
+}
+
 try {
   for (const [engine, width, height] of [
     [chromium, 1366, 800],
@@ -60,7 +131,8 @@ try {
           },
         }),
       );
-      await p.goto(base);
+      await checkFirstPaint(p, () => p.goto(base, { waitUntil: 'commit' }), '夜深了，同桌');
+      await checkFirstPaint(p, () => p.reload({ waitUntil: 'commit' }), '夜深了，同桌');
       await assertWelcome(p, '夜深了，同桌');
       assert.equal(await p.locator('[data-heat-preview]').isVisible(), false);
       assert.equal(await p.locator('#model-status').isVisible(), false);
@@ -99,7 +171,23 @@ try {
       await p.locator('#word-starter').click();
       assert.match(await input.inputValue(), /统计字数/);
       assert.equal(await p.locator('#chat-tools').getAttribute('aria-expanded'), 'false');
-      await p.goto(base + '#chat=sample');
+      await p.goto(base + '?check=missing#chat=missing');
+      await p.getByText('对话未找到。', { exact: true }).waitFor();
+      await assertWelcome(p, '夜深了，同桌');
+
+      const history = await loadInStages(
+        p,
+        () => p.goto(base + '#chat=sample', { waitUntil: 'commit' }),
+        async () => ({
+          welcome: await p.locator('#welcome').isVisible(),
+          composer: await p.locator('#ask-form').isVisible(),
+          placeholder: await input.getAttribute('placeholder'),
+        }),
+      );
+      assert.equal(history.first.welcome, false);
+      assert.equal(history.first.composer, false);
+      assert.equal(history.waiting.welcome, false);
+      if (history.waiting.composer) assert.notEqual(history.waiting.placeholder, '有问题，随时问');
       await p.locator('#transcript .chat-markdown').waitFor();
       assert.equal(await p.locator('#welcome').isVisible(), false);
       assert.equal(await p.locator('.ask-tools #chat-upload').isVisible(), true);

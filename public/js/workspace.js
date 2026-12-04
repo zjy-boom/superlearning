@@ -629,6 +629,13 @@ function restoreRoute() {
     switchView(hash);
   } else home();
 }
-document.addEventListener('DOMContentLoaded', restoreRoute, { once: true });
+document.addEventListener(
+  'DOMContentLoaded',
+  () => {
+    restoreRoute();
+    document.body.classList.remove('restoring-chat');
+  },
+  { once: true },
+);
 window.addEventListener('hashchange', restoreRoute);
 refreshList();

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f4f1e9" />
     <title>看山同桌 · 个人助手</title>
+    <link rel="preload" href="/js/welcome-clock.js" as="script" />
     <link rel="icon" href="/assets/mark.svg" />
     <link rel="manifest" href="/study.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/kanshan.png" />
@@ -41,6 +42,7 @@
     <script type="module" src="/js/companion.js"></script>
   </head>
   <body class="agent-shell">
+    <script src="/js/welcome-clock.js"></script>
     <aside class="agent-sidebar" id="sidebar">
       <div class="agent-brand"><img src="/assets/mark.svg" alt="" /><strong>看山同桌</strong></div>
       <nav aria-label="工作区" class="workspace-nav">
@@ -269,7 +271,7 @@
       </section>
       <div class="chat-canvas" id="chat-view">
         <div class="welcome" id="welcome">
-          <h1 id="welcome-greeting">你好，同桌</h1>
+          <h1 id="welcome-greeting"><kanshan-greeting></kanshan-greeting></h1>
           <p id="welcome-question">有什么想一起琢磨的？</p>
         </div>
         <details id="chat-context" class="chat-context" hidden>
@@ -321,30 +323,18 @@
             id="ask"
             required
             maxlength="4000"
-            rows="2"
+            rows="1"
             aria-label="给看山发消息"
-            placeholder="聊聊你正学到哪儿，也可以问我别的事…"
+            placeholder="有问题，随时问"
           ></textarea>
           <div id="skill-choice" hidden></div>
           <div id="chat-attachments" class="course-chips" aria-label="待发送的附件" hidden></div>
           <input type="file" id="chat-file" accept=".pdf,.docx,.pptx" multiple hidden />
           <div id="chat-tool-menu" class="course-tool-menu" hidden>
-            <a href="#documents">选择已上传课件</a>
-            <button type="button" id="tool-study-reminder">约学习提醒</button>
-            <button type="button" id="pick-skill">选用学习工具</button>
-            <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
-            <button type="button" id="tool-review-plan">
-              排复习日期 <code>/review-plan</code>
-            </button>
-            <button type="button" id="tool-mcp">查看远端工具 <code>/mcp</code></button>
-            <button type="button" id="list-starter">整理成清单</button>
-            <button type="button" id="word-starter">统计字数</button>
-          </div>
-          <div class="ask-tools">
             <button
               type="button"
               id="chat-upload"
-              aria-label="上传课件"
+              aria-label="上传文件"
               title="选择 PDF、DOCX、PPTX，也可以直接粘贴文件"
             >
               <svg
@@ -360,7 +350,7 @@
                   d="m8 14 7-7a2.1 2.1 0 0 1 3 3l-9 9a4 4 0 0 1-5.7-5.7l10-10a2 2 0 0 1 2.8 0"
                 />
               </svg>
-              <span>上传课件</span>
+              <span>上传文件</span>
             </button>
             <button
               type="button"
@@ -371,6 +361,19 @@
             >
               <span class="thinking-mark" aria-hidden="true"></span>深度思考
             </button>
+            <button class="study-open" id="chat-study-action" type="button">◷ 学习约定</button>
+            <a href="#documents">选择已上传课件</a>
+            <button type="button" id="tool-study-reminder">约学习提醒</button>
+            <button type="button" id="pick-skill">选用学习工具</button>
+            <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
+            <button type="button" id="tool-review-plan">
+              排复习日期 <code>/review-plan</code>
+            </button>
+            <button type="button" id="tool-mcp">查看远端工具 <code>/mcp</code></button>
+            <button type="button" id="list-starter">整理成清单</button>
+            <button type="button" id="word-starter">统计字数</button>
+          </div>
+          <div class="ask-tools">
             <button
               type="button"
               id="chat-tools"
@@ -382,8 +385,7 @@
               <span class="tool-label">工具</span
               ><span class="tool-plus" aria-hidden="true">＋</span>
             </button>
-            <button class="study-open" type="button">◷ 学习约定</button
-            ><button id="ask-send" type="submit" aria-label="发送消息">↑</button>
+            <button id="ask-send" type="submit" aria-label="发送消息">↑</button>
           </div>
         </form>
         <p id="ask-error" role="status"></p>
