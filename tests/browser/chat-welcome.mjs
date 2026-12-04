@@ -14,6 +14,14 @@ app.listen(0, '127.0.0.1');
 await once(app, 'listening');
 const base = 'http://127.0.0.1:' + app.address().port + '/companion.html';
 
+async function assertGreetingOnly(page, greeting) {
+  const welcome = page.locator('body[data-view="chat"] #welcome');
+  await welcome.waitFor();
+  assert.equal(await welcome.getByRole('heading', { level: 1 }).innerText(), greeting);
+  assert.equal(await welcome.innerText(), greeting);
+  assert.equal(await welcome.getByRole('link').count(), 0);
+}
+
 try {
   for (const [engine, width, height] of [
     [chromium, 1366, 800],
@@ -52,9 +60,7 @@ try {
         }),
       );
       await p.goto(base);
-      await p.locator('body[data-view="chat"] #welcome').waitFor();
-      assert.equal(await p.locator('#welcome-greeting').innerText(), '夜深了，同桌');
-      assert.equal(await p.locator('#welcome-agreement').isVisible(), false);
+      await assertGreetingOnly(p, '夜深了，同桌');
       assert.equal(await p.locator('[data-heat-preview]').isVisible(), false);
       assert.equal(await p.locator('#model-status').isVisible(), false);
       const input = p.locator('#ask');
@@ -98,12 +104,13 @@ try {
       await p.locator('#new-chat').click();
       await p.locator('#welcome').waitFor();
       await p.clock.setFixedTime(new Date('2026-12-04T09:15:00+08:00'));
+      let status = 'scheduled';
       await p.route('**/api/companion/state', (r) =>
         r.fulfill({
           json: {
             agreement: {
               id: 'plan',
-              status: 'scheduled',
+              status,
               goal: '读懂 Z 变换',
               wakeAt: '2026-12-04T14:00:00+08:00',
             },
@@ -112,12 +119,18 @@ try {
           },
         }),
       );
-      await p.reload();
-      await p.locator('#welcome-agreement').waitFor();
-      assert.equal(await p.locator('#welcome-greeting').innerText(), '早上好，同桌');
-      assert.equal(await p.locator('#welcome-agreement strong').innerText(), '读懂 Z 变换');
-      await p.locator('#welcome-agreement').click();
+      for (const stage of ['scheduled', 'invited']) {
+        status = stage;
+        await p.reload();
+        await p.locator('#desk-view [data-study-glance][data-stage="' + stage + '"]').waitFor({
+          state: 'attached',
+        });
+        await assertGreetingOnly(p, '早上好，同桌');
+      }
+      if (mobile) await p.locator('#toggle-side').click();
+      await p.locator('#open-study').click();
       await p.locator('#study-view').waitFor();
+      assert.equal(await p.locator('#current-goal').innerText(), '读懂 Z 变换');
       assert.equal(await p.locator('#welcome').isVisible(), false);
       assert.deepEqual(errors, []);
       console.log('PASS chat welcome', width, height);

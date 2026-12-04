@@ -145,51 +145,6 @@
   font: 500 clamp(28px, 3.4vw, 42px) / 1.45 var(--serif);
   letter-spacing: 0.04em;
 }
-#welcome-question {
-  margin: 7px 0 0;
-  color: #646e65;
-  font-size: clamp(15px, 1.5vw, 18px);
-  line-height: 1.65;
-}
-#welcome-agreement {
-  display: inline-flex;
-  align-items: center;
-  gap: 11px;
-  max-inline-size: 100%;
-  box-sizing: border-box;
-  margin-block-start: 23px;
-  padding: 9px 13px;
-  border: 1px solid #dde3d7;
-  border-radius: 13px;
-  background: #f0f3eb;
-  color: #375342;
-  text-align: left;
-  text-decoration: none;
-}
-#welcome-agreement svg {
-  flex: none;
-}
-#welcome-agreement > span:first-of-type {
-  min-inline-size: 0;
-}
-#welcome-agreement :is(small, strong) {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#welcome-agreement small {
-  color: #586759;
-  font-size: 11px;
-}
-#welcome-agreement strong {
-  margin-top: 2px;
-  font-size: 14px;
-  font-weight: 550;
-}
-#welcome-agreement:hover {
-  background: #e8eee2;
-}
 .hub-inner {
   container-type: inline-size;
 }

@@ -35,14 +35,13 @@ for (const card of glanceCards) {
   });
 }
 const studyDates = document.querySelectorAll('[data-study-date]');
-const welcomeAgreement = byId('welcome-agreement');
 const greetings = [
-  [0, '夜深了，同桌', '要不要把还在想的那个问题，先放在这里？'],
-  [5, '早上好，同桌', '今天想从哪里开始？'],
-  [11, '中午好，同桌', '有什么想一起琢磨的？'],
-  [14, '下午好，同桌', '今天有什么想弄明白的？'],
-  [18, '晚上好，同桌', '今天学到哪儿了？'],
-  [22, '夜深了，同桌', '要不要把还在想的那个问题，先放在这里？'],
+  [0, '夜深了，同桌'],
+  [5, '早上好，同桌'],
+  [11, '中午好，同桌'],
+  [14, '下午好，同桌'],
+  [18, '晚上好，同桌'],
+  [22, '夜深了，同桌'],
 ];
 const dayLabel = new Intl.DateTimeFormat('zh-CN', {
   month: 'long',
@@ -51,10 +50,9 @@ const dayLabel = new Intl.DateTimeFormat('zh-CN', {
 });
 function updateStudyDate() {
   const date = new Date();
-  const [, hello, question] = greetings.findLast(([hour]) => hour <= date.getHours());
+  const [, hello] = greetings.findLast(([hour]) => hour <= date.getHours());
   if (byId('welcome-greeting').textContent !== hello) {
     byId('welcome-greeting').textContent = hello;
-    byId('welcome-question').textContent = question;
   }
   for (const field of studyDates) {
     const label = dayLabel.format(date);
@@ -106,15 +104,6 @@ function showGlance(stage, label, goal, detail, action, exercise, source) {
 }
 
 function renderGlance(agreement, state, channelName) {
-  welcomeAgreement.hidden =
-    !agreement?.goal || !['scheduled', 'invited'].includes(agreement.status);
-  if (!welcomeAgreement.hidden) {
-    welcomeAgreement.querySelector('small').textContent =
-      agreement.status === 'invited'
-        ? '学习时间到了'
-        : ['下次约定', formatTime(agreement.wakeAt)].filter(Boolean).join(' · ');
-    welcomeAgreement.querySelector('strong').textContent = agreement.goal;
-  }
   if (!agreement || agreement.status === 'closed') {
     showGlance(
       'empty',
@@ -589,7 +578,6 @@ async function refresh(force = false) {
   } catch {
     if (generation === currentGeneration) {
       notice('暂时连不上工作台，正在重新连接。', 'connection');
-      welcomeAgreement.hidden = true;
       showGlance(
         'offline',
         '学习约定',
