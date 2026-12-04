@@ -14,11 +14,12 @@ app.listen(0, '127.0.0.1');
 await once(app, 'listening');
 const base = 'http://127.0.0.1:' + app.address().port + '/companion.html';
 
-async function assertGreetingOnly(page, greeting) {
+async function assertWelcome(page, greeting) {
   const welcome = page.locator('body[data-view="chat"] #welcome');
   await welcome.waitFor();
   assert.equal(await welcome.getByRole('heading', { level: 1 }).innerText(), greeting);
-  assert.equal(await welcome.innerText(), greeting);
+  const lines = (await welcome.innerText()).split(/\n+/u).map((line) => line.trim());
+  assert.deepEqual(lines, [greeting, '有什么想一起琢磨的？']);
   assert.equal(await welcome.getByRole('link').count(), 0);
 }
 
@@ -60,12 +61,25 @@ try {
         }),
       );
       await p.goto(base);
-      await assertGreetingOnly(p, '夜深了，同桌');
+      await assertWelcome(p, '夜深了，同桌');
       assert.equal(await p.locator('[data-heat-preview]').isVisible(), false);
       assert.equal(await p.locator('#model-status').isVisible(), false);
       const input = p.locator('#ask');
       assert.equal(await input.isVisible(), true);
-      const form = await p.locator('#ask-form').boundingBox();
+      const [panel, title, invitation, form] = await Promise.all([
+        p.locator('#chat-view').boundingBox(),
+        p.locator('#welcome h1').boundingBox(),
+        p.getByText('有什么想一起琢磨的？', { exact: true }).boundingBox(),
+        p.locator('#ask-form').boundingBox(),
+      ]);
+      assert(title.y >= panel.y && title.y + title.height <= invitation.y);
+      assert(invitation.y + invitation.height < form.y);
+      const welcomeBottom = mobile ? invitation.y + invitation.height : form.y + form.height;
+      const groupCenter = (title.y + welcomeBottom) / 2;
+      assert(
+        groupCenter < panel.y + panel.height * 0.48,
+        `welcome center at ${groupCenter} in panel from ${panel.y} to ${panel.y + panel.height}`,
+      );
       assert(form.y >= 0 && form.y + form.height <= height);
       if (mobile)
         assert(
@@ -125,7 +139,7 @@ try {
         await p.locator('#desk-view [data-study-glance][data-stage="' + stage + '"]').waitFor({
           state: 'attached',
         });
-        await assertGreetingOnly(p, '早上好，同桌');
+        await assertWelcome(p, '早上好，同桌');
       }
       if (mobile) await p.locator('#toggle-side').click();
       await p.locator('#open-study').click();

@@ -131,7 +131,7 @@
 .agent-shell:not(.has-chat) #chat-view {
   width: min(calc(100% - 48px), 608px);
   box-sizing: border-box;
-  padding-block: 28px;
+  padding-block: 28px calc(28px + clamp(48px, 22dvh - 64px, 144px));
   overflow: auto;
   justify-content: safe center;
 }
@@ -144,6 +144,12 @@
   color: #263e32;
   font: 500 clamp(28px, 3.4vw, 42px) / 1.45 var(--serif);
   letter-spacing: 0.04em;
+}
+#welcome-question {
+  margin: 7px 0 0;
+  color: #646e65;
+  font-size: clamp(15px, 1.5vw, 18px);
+  line-height: 1.6;
 }
 .hub-inner {
   container-type: inline-size;
@@ -274,7 +280,7 @@
   }
   #welcome {
     margin: auto 0;
-    padding-block: 16px 26px;
+    padding-block: 16px clamp(26px, 12dvh, 96px);
   }
   .agent-shell:not(.has-chat) #ask-form {
     border-radius: 999px;
