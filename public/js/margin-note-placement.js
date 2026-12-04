@@ -3,13 +3,9 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const order = (a, b) => a.messageIndex - b.messageIndex || a.start - b.start || a.end - b.end;
 const minimumCardHeight = 175;
 
-export function noteWidthBounds(workspaceWidth, rails) {
-  const dual = rails === 'both';
-  const reserve = dual ? 540 : 518;
-  return {
-    min: 228,
-    max: Math.max(228, Math.min(490, (workspaceWidth - reserve) / (dual ? 2 : 1))),
-  };
+export function noteWidthBounds(workspaceWidth, rails, oppositeWidth = 228) {
+  const reserved = rails === 'both' ? 540 + oppositeWidth : 518;
+  return { min: 228, max: Math.max(228, Math.min(490, workspaceWidth - reserved)) };
 }
 
 function pixels(element, name, amount) {
@@ -17,54 +13,39 @@ function pixels(element, name, amount) {
   if (element.style.getPropertyValue(name) !== value) element.style.setProperty(name, value);
 }
 
-// Preserve source order on each side. Only displace a note when it would collide
-// with a neighbour or when its last line would fall outside the reading surface.
-function fitColumn(items, ceiling, floor, scroll, reveal) {
-  const space = Math.max(0, floor - ceiling - (items.length - 1) * gutter);
-  const minimum = items.reduce((sum, item) => sum + Math.min(item.desired, minimumCardHeight), 0);
-  const crowded = items.length > 1 && space < minimum;
-  if (scroll.hidden === crowded) scroll.hidden = !crowded;
-  if (!items.length) return;
-  // Short notes use their natural height. Split any remaining room amongst long answers.
-  let available = space;
-  let remaining = items.length;
-  for (const item of items.slice().sort((a, b) => a.desired - b.desired)) {
-    item.height = crowded
-      ? Math.min(item.desired, floor - ceiling)
-      : Math.min(item.desired, Math.floor(available / remaining));
-    available -= item.height;
-    remaining--;
-  }
-  let next = ceiling;
+// Each native scrollport contains its own cards in passage order. Keep a card
+// beside its passage while it is visible, then rest it at the near edge.
+// If the cards no longer fit, keep their reading heights and scroll the rail.
+function fitColumn(items, height) {
+  let next = 0;
   for (const item of items) {
-    item.y = Math.max(
-      next,
-      crowded ? item.anchor - 14 : Math.min(item.anchor - 14, floor - item.height),
-    );
+    item.height = Math.min(height, item.desired);
+    item.y = Math.max(next, clamp(item.anchor - 14, 0, height - item.height));
     next = item.y + item.height + gutter;
   }
-  if (crowded) {
-    // A real scrollbar exposes every card even when their minimum readable
-    // heights exceed the available page margin. The transcript keeps its scroll.
-    pixels(scroll, 'top', ceiling);
-    pixels(scroll, 'height', floor - ceiling);
-    pixels(scroll.firstElementChild, 'height', next - gutter - ceiling);
-    const target = items.find((item) => item.element === reveal);
-    if (target) {
-      const offset = scroll.scrollTop;
-      if (target.y - offset < ceiling) scroll.scrollTop = target.y - ceiling;
-      else if (target.y + target.height - offset > floor)
-        scroll.scrollTop = target.y + target.height - floor;
-    }
-    const offset = scroll.scrollTop;
-    for (const item of items) item.y -= offset;
-    return;
-  }
-  next = floor;
+  const total = items.reduce((sum, item) => sum + item.height + gutter, -gutter);
+  let end = Math.max(height, total);
   for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i];
-    item.y = Math.max(ceiling, Math.min(item.y, next - item.height));
-    next = item.y - gutter;
+    items[i].y = Math.min(items[i].y, end - items[i].height);
+    end = items[i].y - gutter;
+  }
+}
+
+function arrange(parent, elements) {
+  // Moving a focused textarea through the DOM may dismiss its keyboard.
+  // Keep the actual node and do nothing when its siblings are already ordered.
+  let next = parent.firstElementChild;
+  for (const element of elements) {
+    if (element !== next) {
+      const active = element.contains(document.activeElement) ? document.activeElement : null;
+      if (parent.moveBefore && parent.isConnected && element.isConnected)
+        parent.moveBefore(element, next);
+      else {
+        parent.insertBefore(element, next);
+        active?.focus({ preventScroll: true });
+      }
+    }
+    next = element.nextElementSibling;
   }
 }
 
@@ -92,23 +73,105 @@ export function createMarginNotePlacement({ canvas, panel, transcript, requestAl
   const initialized = new WeakSet();
   const contentSizes = new WeakMap();
   const touchPointer = window.matchMedia('(hover: none) and (pointer: coarse)');
+  const stack = panel.querySelector('.margin-note-stack');
+  const sides = ['right', 'left'];
   const tracks = {};
-  for (const side of ['left', 'right']) {
+  const opposite = (side) => (side === 'left' ? 'right' : 'left');
+  let singleSide = 'right';
+  let currentCards;
+  let lastFocused;
+  let drag = null;
+
+  function resume(track) {
+    track.paused = false;
+    track.reveal = null;
+    track.follow.hidden = true;
+    requestAlign();
+  }
+
+  function pause(track) {
+    if (!track || track.paused || !canvas.dataset.noteRails) return;
+    track.paused = true;
+    track.follow.hidden = false;
+  }
+
+  for (const side of sides) {
     const scroll = document.createElement('div');
     scroll.dataset.railScroll = side;
     scroll.hidden = true;
     scroll.tabIndex = 0;
     scroll.setAttribute('role', 'region');
-    scroll.setAttribute('aria-label', (side === 'left' ? '左侧' : '右侧') + '旁批滚动条');
-    scroll.append(document.createElement('div'));
-    scroll.addEventListener('scroll', requestAlign, { passive: true });
+    scroll.setAttribute('aria-label', (side === 'left' ? '左侧' : '右侧') + '旁批');
+    const content = document.createElement('div');
+    scroll.append(content);
     panel.append(scroll);
-    tracks[side] = scroll;
+
+    const follow = document.createElement('button');
+    follow.type = 'button';
+    follow.dataset.railFollow = side;
+    follow.className = 'margin-note-follow';
+    follow.textContent = '跟随原文';
+    follow.hidden = true;
+    follow.setAttribute('aria-label', (side === 'left' ? '左侧' : '右侧') + '旁批跟随原文');
+    canvas.append(follow);
+    const track = {
+      scroll,
+      content,
+      follow,
+      paused: false,
+      expectedScroll: 0,
+      anchors: new WeakMap(),
+      reveal: null,
+      sourceScroll: 0,
+    };
+    tracks[side] = track;
+    follow.onclick = () => {
+      const target = [...(currentCards?.values() || [])].find(
+        (card) => card.element.dataset.noteSide === side,
+      );
+      target?.element.querySelector('h2')?.focus({ preventScroll: true });
+      resume(track);
+    };
+    scroll.addEventListener(
+      'scroll',
+      () => {
+        // Scrollbar drags and keyboard navigation are user input too. Ignore
+        // the scroll event generated when following a passage programmatically.
+        if (Math.abs(scroll.scrollTop - track.expectedScroll) > 1) pause(track);
+      },
+      { passive: true },
+    );
   }
-  let singleSide = 'right';
-  let drag = null;
-  let currentCards;
-  let lastFocused;
+
+  function readingTrack(target) {
+    const card = target.closest('.margin-note-card');
+    return tracks[
+      card?.dataset.noteSide || target.closest('[data-rail-scroll]')?.dataset.railScroll
+    ];
+  }
+  panel.addEventListener(
+    'wheel',
+    (event) => {
+      if (!event.ctrlKey && event.deltaY) pause(readingTrack(event.target));
+    },
+    { passive: true },
+  );
+  panel.addEventListener('keydown', (event) => {
+    if (event.target.closest('input,textarea,.note-grip')) return;
+    if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key))
+      pause(readingTrack(event.target));
+  });
+  panel.addEventListener(
+    'scroll',
+    (event) => {
+      if (
+        event.target.matches?.('.margin-note-history') &&
+        event.target.contains(document.activeElement)
+      )
+        pause(readingTrack(event.target));
+    },
+    true,
+  );
 
   function contentHeight(element, railWidth) {
     const form = element.querySelector('form');
@@ -151,91 +214,150 @@ export function createMarginNotePlacement({ canvas, panel, transcript, requestAl
 
   function update(cards, ranges, focusedNote) {
     currentCards = cards;
-    const newlyFocused = focusedNote !== lastFocused ? cards.get(focusedNote)?.element : null;
+    const focusChanged = focusedNote !== lastFocused;
     lastFocused = focusedNote;
     const workspaceWidth = workspace.clientWidth;
-    const desktop = workspaceWidth >= 820 && !touchPointer.matches && cards.size > 0;
+    const notes = [...cards.keys()].sort(order);
+    const desktop = workspaceWidth >= 820 && !touchPointer.matches && notes.length;
     if (!desktop) {
       delete canvas.dataset.noteRails;
-      for (const card of cards.values()) {
-        delete card.element.dataset.anchorOutside;
-        card.element.inert = false;
-        const sideButton = card.element.querySelector('.margin-note-side');
-        if (sideButton) sideButton.hidden = true;
+      arrange(
+        stack,
+        notes.map((note) => cards.get(note).element),
+      );
+      for (const card of cards.values())
+        card.element.querySelector('.margin-note-side').hidden = true;
+      for (const track of Object.values(tracks)) {
+        track.paused = false;
+        track.reveal = null;
+        track.follow.hidden = true;
+        track.scroll.hidden = true;
+        track.expectedScroll = 0;
       }
-      panel.removeAttribute('data-anchor-outside');
-      for (const scroll of Object.values(tracks)) scroll.hidden = true;
       return;
     }
 
-    // Two 228px notes, two gutters, outer margins and roughly 500px for text.
     const dual = workspaceWidth >= 1040;
-    const rails = dual ? 'both' : singleSide;
-    if (canvas.dataset.noteRails !== rails) canvas.dataset.noteRails = rails;
-    const bounds = canvas.getBoundingClientRect();
-    const viewport = transcript.getBoundingClientRect();
-    const ceiling = Math.max(4, viewport.top - bounds.top + 4);
-    const floor = Math.max(ceiling + 1, bounds.height - 6);
-    const columns = { left: [], right: [] };
-    const notes = [...cards.keys()].sort(order);
-    const multi = notes.length > 1;
-    const firstElement = cards.get(notes[0]).element;
-    const width = multi ? parseFloat(getComputedStyle(firstElement).width) : 0;
-    for (const [index, note] of notes.entries()) {
+    const columns = { right: [], left: [] };
+    // Balance the occupied rails. Break ties by passage order and keep the
+    // chosen side even when another note closes.
+    const source = [...ranges.keys()].sort(order);
+    const counts = { left: 0, right: 0 };
+    for (const note of notes) if (preference.has(note)) counts[preference.get(note)]++;
+    for (const note of notes) {
+      if (!preference.has(note)) {
+        const preferred = source.indexOf(note) % 2 === 1 ? 'left' : 'right';
+        const side =
+          counts[preferred] <= counts[opposite(preferred)] ? preferred : opposite(preferred);
+        preference.set(note, side);
+        counts[side]++;
+      }
+      const side = dual ? preference.get(note) : singleSide;
       const element = cards.get(note).element;
-      const side = dual ? preference.get(note) || (index % 2 ? 'left' : 'right') : singleSide;
+      columns[side].push({ element, note });
       if (element.dataset.noteSide !== side) element.dataset.noteSide = side;
-      if (!multi && panel.dataset.noteSide !== side) panel.dataset.noteSide = side;
       const button = element.querySelector('.margin-note-side');
-      if (button) {
-        const label = side === 'left' ? '移到右侧' : '移到左侧';
-        if (button.hidden) button.hidden = false;
-        if (button.title !== label) {
-          button.title = label;
-          button.setAttribute('aria-label', label);
-        }
+      const label = side === 'left' ? '移到右侧' : '移到左侧';
+      button.hidden = false;
+      if (button.title !== label) {
+        button.title = label;
+        button.setAttribute('aria-label', label);
       }
       if (!initialized.has(element)) {
         addGrips(element);
         initialized.add(element);
       }
-      // A multi-line selection remains attached until its last line scrolls out.
-      const rect = ranges.get(note)?.getBoundingClientRect();
-      const visible =
-        !!rect && rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom;
-      element.toggleAttribute('data-anchor-outside', !visible);
-      if (element.inert === visible) element.inert = !visible;
-      if (!visible) continue;
-      const anchor = Math.max(rect.top, viewport.top) - bounds.top;
-      if (multi) {
-        const saved = Number(element.dataset.preferredHeight);
-        const desired = saved || contentHeight(element, width);
-        columns[side].push({ element, anchor, desired });
-      } else {
-        pixels(panel, '--source-y', clamp(anchor - 14, ceiling, floor - panel.offsetHeight));
+    }
+    const occupied = sides.filter((side) => columns[side].length);
+    const rails = occupied.length === 2 ? 'both' : occupied[0];
+    if (canvas.dataset.noteRails !== rails) canvas.dataset.noteRails = rails;
+    const widths = {};
+    const preferred = {};
+    for (const side of occupied) {
+      preferred[side] = parseFloat(
+        canvas.style.getPropertyValue('--margin-user-' + side + '-width'),
+      );
+      const natural = clamp(workspaceWidth * 0.21, 228, 315);
+      widths[side] = clamp(
+        preferred[side] || natural,
+        228,
+        noteWidthBounds(workspaceWidth, rails).max,
+      );
+    }
+    if (rails === 'both') {
+      let excess = widths.left + widths.right - (workspaceWidth - 540);
+      // Preserve explicit sizes as far as the current viewport permits.
+      for (const side of [...occupied].sort(
+        (a, b) => Number(!!preferred[a]) - Number(!!preferred[b]),
+      )) {
+        const cut = clamp(excess, 0, widths[side] - 228);
+        widths[side] -= cut;
+        excess -= cut;
       }
     }
-    panel.toggleAttribute('data-anchor-outside', !multi && cards.get(notes[0]).element.inert);
-    if (!multi) {
-      for (const scroll of Object.values(tracks)) if (!scroll.hidden) scroll.hidden = true;
-      return;
-    }
-    for (const [side, column] of Object.entries(columns)) {
+    for (const side of occupied) pixels(canvas, '--' + side + '-note-width', widths[side]);
+    const multi = notes.length > 1;
+    const bounds = canvas.getBoundingClientRect();
+    const viewport = transcript.getBoundingClientRect();
+    const ceiling = Math.max(4, viewport.top - bounds.top + 4);
+    const height = Math.max(1, bounds.height - ceiling - 35);
+    for (const side of sides) {
+      const items = columns[side];
       const track = tracks[side];
-      fitColumn(column, ceiling, floor, track, newlyFocused);
-      for (const item of column) {
+      const { scroll, content } = track;
+      if (!items.length) {
+        track.paused = false;
+        track.reveal = null;
+        track.follow.hidden = true;
+        scroll.hidden = true;
+        track.expectedScroll = 0;
+        continue;
+      }
+      scroll.hidden = !multi;
+      if (multi) {
+        arrange(
+          content,
+          items.map((item) => item.element),
+        );
+        pixels(scroll, 'top', ceiling);
+        pixels(scroll, 'height', height);
+        // A single card uses the legacy panel handles. Multiple cards own
+        // their original elements inside the independent native scrollports.
+      } else {
+        arrange(stack, [items[0].element]);
+        if (panel.dataset.noteSide !== side) panel.dataset.noteSide = side;
+      }
+      for (const item of items) {
+        const range = ranges.get(item.note)?.getBoundingClientRect();
+        const measured = range && range.height ? range.top - bounds.top - ceiling : 0;
+        if (!track.paused || !track.anchors.has(item.note)) track.anchors.set(item.note, measured);
+        item.anchor = track.anchors.get(item.note);
+        if (multi) {
+          item.desired =
+            Number(item.element.dataset.preferredHeight) ||
+            contentHeight(item.element, widths[side]);
+        } else {
+          pixels(
+            panel,
+            '--source-y',
+            ceiling + clamp(item.anchor - 14, 0, height - panel.offsetHeight),
+          );
+        }
+      }
+      if (!multi) continue;
+      fitColumn(items, height);
+      const last = items.at(-1);
+      pixels(content, 'height', Math.max(height, last.y + last.height));
+      for (const item of items) {
         pixels(item.element, '--card-anchor-y', item.y);
         pixels(item.element, '--card-height', item.height);
-        item.element.toggleAttribute('data-crowded', !track.hidden);
-        pixels(item.element, '--rail-clip-start', Math.max(0, ceiling - item.y));
-        pixels(item.element, '--rail-clip-end', Math.max(0, item.y + item.height - floor));
         for (const grip of item.element.querySelectorAll('[data-card-handle]')) {
           const isWidth = grip.dataset.cardHandle === 'width';
-          const dims = limits(isWidth);
+          const dims = limits(isWidth, side);
           for (const [key, value] of [
             ['min', dims.min],
             ['max', dims.max],
-            ['now', isWidth ? width : item.height],
+            ['now', isWidth ? widths[side] : item.height],
           ]) {
             const name = 'aria-value' + key;
             const text = String(Math.round(value));
@@ -243,6 +365,28 @@ export function createMarginNotePlacement({ canvas, panel, transcript, requestAl
           }
         }
       }
+      if (
+        track.sourceScroll !== transcript.scrollTop ||
+        !items.some((item) => item.note === track.reveal)
+      )
+        track.reveal = null;
+      track.sourceScroll = transcript.scrollTop;
+      if (focusChanged && items.some((item) => item.note === focusedNote))
+        track.reveal = focusedNote;
+      const focused = !track.paused && items.find((item) => item.note === track.reveal);
+      if (focused) {
+        const top = scroll.scrollTop;
+        if (focused.y < top) scroll.scrollTop = focused.y;
+        else if (focused.y + focused.height > top + height)
+          scroll.scrollTop = focused.y + focused.height - height;
+      } else if (!track.paused) {
+        // With many notes, bring the one nearest the topmost visible passage
+        // alongside it. A manually scrolled rail keeps its own reading place.
+        const target = items.find((item) => item.anchor >= 0) || last;
+        const y = clamp(target.anchor - 14, 0, height - target.height);
+        scroll.scrollTop = Math.max(0, target.y - y);
+      }
+      track.expectedScroll = scroll.scrollTop;
     }
   }
 
@@ -259,16 +403,20 @@ export function createMarginNotePlacement({ canvas, panel, transcript, requestAl
     requestAlign();
   });
 
-  function limits(width) {
+  function limits(width, side) {
     if (!width)
       return { min: minimumCardHeight, max: Math.max(minimumCardHeight, canvas.clientHeight - 12) };
-    return noteWidthBounds(workspace.clientWidth, canvas.dataset.noteRails);
+    return noteWidthBounds(
+      workspace.clientWidth,
+      canvas.dataset.noteRails,
+      parseFloat(canvas.style.getPropertyValue('--' + opposite(side) + '-note-width')) || 228,
+    );
   }
 
   function setSize(element, width, requested) {
-    const { min, max } = limits(width);
+    const { min, max } = limits(width, element.dataset.noteSide);
     const value = Math.round(clamp(requested, min, max));
-    if (width) pixels(canvas, '--margin-user-width', value);
+    if (width) pixels(canvas, '--margin-user-' + element.dataset.noteSide + '-width', value);
     else element.dataset.preferredHeight = String(value);
     requestAlign();
   }
@@ -314,7 +462,7 @@ export function createMarginNotePlacement({ canvas, panel, transcript, requestAl
     const steps = width
       ? { ArrowRight: direction, ArrowLeft: -direction }
       : { ArrowDown: 1, ArrowUp: -1 };
-    const { min, max } = limits(width);
+    const { min, max } = limits(width, card.dataset.noteSide);
     const value = width ? card.offsetWidth : card.offsetHeight;
     const next =
       event.key === 'Home'
@@ -325,47 +473,6 @@ export function createMarginNotePlacement({ canvas, panel, transcript, requestAl
     if (!Number.isFinite(next)) return;
     event.preventDefault();
     setSize(card, width, next);
-  });
-  panel.addEventListener(
-    'wheel',
-    (event) => {
-      const element = event.target.closest('.margin-note-card[data-crowded]');
-      const scroll = tracks[element?.dataset.noteSide];
-      if (!scroll || scroll.hidden || event.ctrlKey || !event.deltaY || !event.cancelable) return;
-      // Read the answer itself first. At its boundary, continue to the next
-      // annotation on this side, without moving the source paragraph away.
-      for (
-        let inner = event.target;
-        inner && inner !== element.parentElement;
-        inner = inner.parentElement
-      ) {
-        if (
-          inner.scrollHeight > inner.clientHeight + 1 &&
-          (event.deltaY < 0
-            ? inner.scrollTop > 0
-            : inner.scrollTop + inner.clientHeight < inner.scrollHeight - 1)
-        )
-          return;
-      }
-      const delta =
-        event.deltaY *
-        (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroll.clientHeight : 1);
-      const next = clamp(scroll.scrollTop + delta, 0, scroll.scrollHeight - scroll.clientHeight);
-      if (next !== scroll.scrollTop) {
-        event.preventDefault();
-        scroll.scrollTop = next;
-      }
-    },
-    { passive: false },
-  );
-  panel.addEventListener('focusin', (event) => {
-    const card = event.target.closest('.margin-note-card[data-crowded]');
-    const scroll = tracks[card?.dataset.noteSide];
-    if (!scroll || scroll.hidden) return;
-    const focus = event.target.getBoundingClientRect(),
-      box = scroll.getBoundingClientRect();
-    if (focus.top < box.top) scroll.scrollTop += focus.top - box.top;
-    else if (focus.bottom > box.bottom) scroll.scrollTop += focus.bottom - box.bottom;
   });
   return { update };
 }

@@ -11,6 +11,9 @@ let chatLocation = location.hash === '#chat' ? (history.state?.chatLocation ?? n
 let chatGeneration = 0;
 let loadingThreads;
 const input = el('ask');
+const toolMenu = el('chat-tool-menu');
+const toolbar = el('ask-form').querySelector('.ask-tools');
+const studyAction = toolbar.querySelector('.study-open');
 const marginNotes = createChatMarginNotes();
 const thinkingToggle = el('chat-thinking');
 const thinkingKey = 'kanshan.chat.deepThinking';
@@ -97,11 +100,31 @@ function savedContext(thread) {
   return ids.filter((id) => files.has(id) && !deletedDocuments.has(id)).map((id) => files.get(id));
 }
 function setToolMenu(open) {
-  revealPanel(el('chat-tool-menu'), open);
+  revealPanel(toolMenu, open);
   el('chat-tools').setAttribute('aria-expanded', String(open));
 }
-el('chat-tools').onclick = () =>
-  setToolMenu(el('chat-tools').getAttribute('aria-expanded') !== 'true');
+function configureComposer(hasChat) {
+  if (hasChat === (thinkingToggle.parentNode === toolbar)) return;
+  if (hasChat) {
+    toolbar.insertBefore(thinkingToggle, el('chat-tools'));
+    toolbar.insertBefore(el('chat-upload'), el('chat-tools'));
+    toolbar.insertBefore(studyAction, el('ask-send'));
+  } else {
+    toolMenu.prepend(el('chat-upload'), thinkingToggle, studyAction);
+  }
+  input.rows = hasChat ? 2 : 1;
+  input.placeholder = hasChat ? '聊聊你正学到哪儿，也可以问我别的事…' : '有问题，随时问';
+}
+configureComposer(false);
+el('chat-tools').onclick = (event) => {
+  const open = el('chat-tools').getAttribute('aria-expanded') !== 'true';
+  setToolMenu(open);
+  if (open && event.detail === 0)
+    toolMenu.querySelector(':is(a,button):not([hidden],:disabled)')?.focus({ preventScroll: true });
+};
+document.addEventListener('pointerdown', (event) => {
+  if (!toolMenu.hidden && !event.target.closest('#chat-tool-menu, #chat-tools')) setToolMenu(false);
+});
 el('chat-tool-menu').addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   event.preventDefault();
@@ -427,10 +450,12 @@ function draw({ keepScroll = false, reveal = false } = {}) {
   transcript.setAttribute('aria-busy', String(opening));
   el('ask-form').inert = opening;
   document.body.classList.toggle('has-chat', hasChat);
+  configureComposer(hasChat);
   el('file-resource').dataset.chat = thread?.id || '';
   if (document.body.dataset.view === 'chat') el('file-resource').hidden = !thread;
   el('welcome').hidden = hasChat;
-  el('quick-prompts').hidden = hasChat;
+  if (document.body.dataset.view === 'chat')
+    el('view-title').textContent = hasChat ? '自由对话' : '看山同桌';
   drawThreads();
   const rows = opening ? [openingChat.skeleton] : [];
   const nextMessages = [];

@@ -35,6 +35,15 @@ for (const card of glanceCards) {
   });
 }
 const studyDates = document.querySelectorAll('[data-study-date]');
+const welcomeAgreement = byId('welcome-agreement');
+const greetings = [
+  [0, '夜深了，同桌', '要不要把还在想的那个问题，先放在这里？'],
+  [5, '早上好，同桌', '今天想从哪里开始？'],
+  [11, '中午好，同桌', '有什么想一起琢磨的？'],
+  [14, '下午好，同桌', '今天有什么想弄明白的？'],
+  [18, '晚上好，同桌', '今天学到哪儿了？'],
+  [22, '夜深了，同桌', '要不要把还在想的那个问题，先放在这里？'],
+];
 const dayLabel = new Intl.DateTimeFormat('zh-CN', {
   month: 'long',
   day: 'numeric',
@@ -42,6 +51,11 @@ const dayLabel = new Intl.DateTimeFormat('zh-CN', {
 });
 function updateStudyDate() {
   const date = new Date();
+  const [, hello, question] = greetings.findLast(([hour]) => hour <= date.getHours());
+  if (byId('welcome-greeting').textContent !== hello) {
+    byId('welcome-greeting').textContent = hello;
+    byId('welcome-question').textContent = question;
+  }
   for (const field of studyDates) {
     const label = dayLabel.format(date);
     if (field.textContent !== label) {
@@ -55,6 +69,12 @@ function updateStudyDate() {
   }
 }
 updateStudyDate();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) updateStudyDate();
+});
+document.addEventListener('kanshan:view-changed', (event) => {
+  if (event.detail.view === 'chat') updateStudyDate();
+});
 function showGlance(stage, label, goal, detail, action, exercise, source) {
   for (const card of glanceCards) {
     card.dataset.stage = stage;
@@ -86,6 +106,15 @@ function showGlance(stage, label, goal, detail, action, exercise, source) {
 }
 
 function renderGlance(agreement, state, channelName) {
+  welcomeAgreement.hidden =
+    !agreement?.goal || !['scheduled', 'invited'].includes(agreement.status);
+  if (!welcomeAgreement.hidden) {
+    welcomeAgreement.querySelector('small').textContent =
+      agreement.status === 'invited'
+        ? '学习时间到了'
+        : ['下次约定', formatTime(agreement.wakeAt)].filter(Boolean).join(' · ');
+    welcomeAgreement.querySelector('strong').textContent = agreement.goal;
+  }
   if (!agreement || agreement.status === 'closed') {
     showGlance(
       'empty',
@@ -447,6 +476,7 @@ function showReceiptTarget(agreement) {
 }
 
 function render(state, force = false) {
+  updateStudyDate();
   const agreement = state.agreement;
   lastStudyState = state;
   // Polling must still notice local midnight, a due time and changed receipt links
@@ -488,7 +518,6 @@ function render(state, force = false) {
     : telegram
       ? '后台在线时会向绑定的私聊发送邀请，你可以直接回复。'
       : '这次提醒只会留在网页里。';
-  updateStudyDate();
   renderGlance(agreement, state, channelName);
   createForm.hidden = active;
   byId('current').hidden = !active;
@@ -559,6 +588,7 @@ async function refresh(force = false) {
   } catch {
     if (generation === currentGeneration) {
       notice('暂时连不上工作台，正在重新连接。', 'connection');
+      welcomeAgreement.hidden = true;
       showGlance(
         'offline',
         '学习约定',

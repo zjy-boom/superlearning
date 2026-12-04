@@ -22,7 +22,7 @@ const views = {
   setup: '新建课堂',
 };
 let setupLocation = null;
-let view = 'desk';
+let view = 'chat';
 let epoch = 0;
 let listEpoch = 0;
 let lesson;
@@ -87,7 +87,7 @@ reducedMotion.addEventListener('change', () => {
   if (reducedMotion.matches) finishViewMotion?.();
 });
 
-export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
+export function switchView(next, hash = '#' + next) {
   if (view !== next) {
     changePanel(el(view + '-view'), el(next + '-view'));
     epoch++;
@@ -95,7 +95,8 @@ export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
   }
   view = next;
   el(next + '-view').hidden = false;
-  el('view-title').textContent = views[next];
+  el('view-title').textContent =
+    next === 'chat' && !document.body.classList.contains('has-chat') ? '看山同桌' : views[next];
   for (const [id, active] of [
     ['home-nav', ['desk', 'reader', 'setup', 'hub', 'notebook', 'documents'].includes(next)],
     ['open-study', next === 'study'],
@@ -502,7 +503,10 @@ el('file-resource').onclick = () => {
 function restoreRoute() {
   const hash = location.hash.slice(1);
   const params = new URLSearchParams(hash);
-  if (hash === 'documents' || params.has('document')) {
+  if (!hash) {
+    history.replaceState(history.state, '', location.pathname + location.search + '#chat');
+    switchView('chat');
+  } else if (hash === 'documents' || params.has('document')) {
     document.dispatchEvent(new Event('kanshan:open-documents'));
   } else if (params.has('agreement')) {
     switchView('study', '#' + hash);

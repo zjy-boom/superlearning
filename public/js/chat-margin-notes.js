@@ -106,7 +106,7 @@ export function createChatMarginNotes() {
   const canvas = document.getElementById('chat-view');
   const transcript = document.getElementById('transcript');
   const panel = document.getElementById('chat-margin-note');
-  const geometry = enableMarginNoteGeometry(canvas, panel);
+  const geometry = enableMarginNoteGeometry(canvas, panel, align);
   const stack = panel.querySelector('.margin-note-stack');
   const template = document.getElementById('chat-margin-card-template');
   const cards = new Map();
@@ -417,11 +417,11 @@ export function createChatMarginNotes() {
         close: (revealSource) => close(note, fromLink && !revealSource, revealSource),
         submit: (question) => submit(threadId, note, question),
       });
-      if (wasEmpty) stack.replaceChildren();
-      const next = [...cards.keys()]
-        .sort(sourceOrder)
-        .find((entry) => sourceOrder(note, entry) < 0);
-      stack.insertBefore(card.element, next ? cards.get(next).element : null);
+      if (wasEmpty) {
+        // A quick reopen can interrupt the last card's exit in either rail.
+        panel.querySelectorAll('.margin-note-card').forEach((previous) => previous.remove());
+      }
+      stack.append(card.element);
       cards.set(note, card);
     }
     anchorNote = note;
@@ -459,6 +459,7 @@ export function createChatMarginNotes() {
     } else {
       panel.inert = true;
       animatePanel(false, () => {
+        card.element.remove();
         stack.replaceChildren();
         panel.hidden = true;
         panel.inert = false;
@@ -479,7 +480,10 @@ export function createChatMarginNotes() {
   function closeAll() {
     panelMotion?.cancel();
     panelMotion = null;
-    for (const note of cards.keys()) discardEmpty(note);
+    for (const [note, card] of cards) {
+      discardEmpty(note);
+      card.element.remove();
+    }
     cards.clear();
     anchorNote = null;
     stack.replaceChildren();

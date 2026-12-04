@@ -4,7 +4,7 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 // A reader's desktop size and mobile position belong to this open workspace.
 // Switching to a new passage releases only the desktop anchor.
-export function enableMarginNoteGeometry(canvas, panel) {
+export function enableMarginNoteGeometry(canvas, panel, requestAlign) {
   const workspace = canvas.closest('.chat-space');
   const grips = new Map();
   const labels = {
@@ -75,7 +75,8 @@ export function enableMarginNoteGeometry(canvas, panel) {
       liftFraction = bounds.max ? value / bounds.max : 0;
       panel.style.setProperty('--mobile-note-shift', -value + 'px');
     } else if (mode === 'width') {
-      canvas.style.setProperty('--margin-user-width', value + 'px');
+      canvas.style.setProperty('--margin-user-' + panel.dataset.noteSide + '-width', value + 'px');
+      requestAlign();
     } else {
       const y = mode === 'top' ? bounds.top + bounds.value - value : bounds.top;
       panel.style.setProperty('--margin-pinned-y', y + 'px');

@@ -92,7 +92,7 @@
             <path d="M9 4v16" />
             <path class="sidebar-arrow" d="m16 9-3 3 3 3" />
           </svg></button
-        ><strong id="view-title">学习工作台</strong
+        ><strong id="view-title">看山同桌</strong
         ><button id="file-resource" class="file-resource" hidden>收录到项目</button
         ><span id="model-status">正在连接</span>
         <button
@@ -122,7 +122,7 @@
           </svg>
         </button>
       </header>
-      <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title">
+      <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title" hidden>
         <div class="hub-scroll">
           <div class="hub-inner">
             <header class="study-heading">
@@ -267,16 +267,26 @@
           </aside>
         </div>
       </section>
-      <div class="chat-canvas" id="chat-view" hidden>
+      <div class="chat-canvas" id="chat-view">
         <div class="welcome" id="welcome">
-          <header class="study-heading">
-            <h1>和同桌聊聊</h1>
-            <time data-study-date></time>
-          </header>
-          <div class="study-overview">
-            <section data-study-glance aria-label="学习约定"></section>
-            <section class="heat-preview" data-heat-preview aria-label="近期学习热力图"></section>
-          </div>
+          <h1 id="welcome-greeting">你好，同桌</h1>
+          <p id="welcome-question">有什么想一起琢磨的？</p>
+          <a id="welcome-agreement" href="#study" hidden>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            >
+              <circle cx="12" cy="12" r="8.25"></circle>
+              <path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+            <span><small></small><strong></strong></span>
+            <span aria-hidden="true">→</span>
+          </a>
         </div>
         <details id="chat-context" class="chat-context" hidden>
           <summary>本对话资料</summary>
@@ -343,6 +353,8 @@
               排复习日期 <code>/review-plan</code>
             </button>
             <button type="button" id="tool-mcp">查看远端工具 <code>/mcp</code></button>
+            <button type="button" id="list-starter">整理成清单</button>
+            <button type="button" id="word-starter">统计字数</button>
           </div>
           <div class="ask-tools">
             <button
@@ -380,16 +392,16 @@
               id="chat-tools"
               aria-expanded="false"
               aria-controls="chat-tool-menu"
+              aria-label="更多工具"
+              title="更多工具"
             >
-              工具
+              <span class="tool-label">工具</span
+              ><span class="tool-plus" aria-hidden="true">＋</span>
             </button>
             <button class="study-open" type="button">◷ 学习约定</button
             ><button id="ask-send" type="submit" aria-label="发送消息">↑</button>
           </div>
         </form>
-        <div class="quick-prompts" id="quick-prompts">
-          <button id="list-starter">整理成清单</button><button id="word-starter">统计字数</button>
-        </div>
         <p id="ask-error" role="status"></p>
       </div>
       <section id="skills-view" class="desk-scroll" hidden></section>
