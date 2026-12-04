@@ -422,23 +422,96 @@
   border: 0;
   text-decoration: underline;
 }
-.hub-classroom {
+.hub-reading {
   margin-top: 28px;
 }
 .hub-class-links {
   gap: 3px;
 }
-.hub-classroom #my-lessons {
+.hub-reading #my-lessons {
+  min-height: 86px;
+}
+.hub-home .reading-feature,
+.hub-home .reading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  text-align: start;
+}
+.hub-home .reading-feature {
+  min-height: 86px;
+  padding: 15px clamp(16px, 3vw, 28px);
+  border: 1px solid #dbdfd4;
+  border-radius: 13px;
+  background: #f7f8f1;
+}
+.reading-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reading-copy strong {
+  font: 600 clamp(17px, 1.8vw, 22px) / 1.45 var(--serif);
+}
+.reading-copy small {
+  color: var(--hub-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.reading-copy small:has(.reading-chapter) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reading-action {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  color: #385b47;
+  font-size: 13px;
+  font-weight: 550;
+}
+.reading-history {
+  margin-top: 4px;
+}
+.reading-history summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 40px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--hub-muted);
   font-size: 13px;
 }
-.hub-classroom .empty-list {
+.reading-history summary::-webkit-details-marker {
+  display: none;
+}
+.reading-history summary::after {
+  content: '+';
+}
+.reading-history[open] summary::after {
+  content: '−';
+}
+.hub-home .reading-row {
+  min-height: 48px;
+  padding: 8px 4px;
   border: 0;
-  padding: 0;
+  border-bottom: 1px solid var(--hub-rule);
+  background: transparent;
 }
-.hub-classroom .lesson-row {
-  min-height: 45px;
+.reading-row .reading-copy strong {
+  font-family: inherit;
+  font-weight: 550;
+  font-size: 14px;
+  line-height: 1.5;
 }
-.hub-classroom .workspace-status:empty {
+.hub-reading .workspace-status:empty {
   display: none;
 }
 .hub-compose-area {

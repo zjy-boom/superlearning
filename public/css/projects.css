@@ -56,12 +56,16 @@
   min-width: 0;
 }
 .proj-tree-row {
-  padding-left: calc(var(--depth) * 10px);
+  --folder-hit: 32px;
+  --folder-glyph: 18px;
+  --folder-inset: calc((var(--folder-hit) - var(--folder-glyph)) / 2);
+  padding-inline-start: calc(var(--depth) * 14px);
 }
 .proj-tree-item {
-  padding: 6px 6px;
-  gap: 8px;
-  border-radius: 5px;
+  min-height: var(--folder-hit);
+  padding: 4px 8px 4px var(--folder-inset);
+  gap: var(--folder-inset);
+  border-radius: 7px;
   flex: 1;
   text-align: left;
   font-size: 13px;
@@ -70,17 +74,28 @@
   background: #e2e7df;
   color: #294b3e;
 }
-.proj-disclose,
-.proj-disclose-gap {
+.proj-disclose {
   display: grid;
   place-items: center;
-  width: 15px;
-  flex: 0 0 15px;
+  flex: 0 0 var(--folder-hit);
+  height: var(--folder-hit);
   padding: 0;
-  font-size: 16px;
-  line-height: 1.5;
-  color: #617065;
-  border-radius: 3px;
+  border-radius: 7px;
+}
+.proj-disclose + .proj-tree-item {
+  padding-inline-start: 0;
+}
+.proj-tree .proj-disclose[aria-expanded='true'] .proj-icon {
+  color: #345a46;
+}
+@media (hover: hover) {
+  .proj-tree button:hover {
+    background: #e4e9e0;
+  }
+}
+.proj-tree button:focus-visible {
+  outline: 2px solid #467056;
+  outline-offset: -2px;
 }
 .proj-side-count {
   margin-left: auto;
@@ -115,26 +130,6 @@
   border-radius: 2px;
   color: #728077;
 }
-.proj-i-folder:before,
-.proj-i-project:before {
-  content: '';
-  display: block;
-  position: absolute;
-  top: -3px;
-  left: -1px;
-  width: 6px;
-  height: 3px;
-  background: var(--paper, #fcfbf7);
-  border: 1px solid currentColor;
-  border-bottom: 0;
-  border-radius: 2px 2px 0 0;
-}
-.proj-i-project {
-  background: #dce6dd;
-}
-.proj-i-project:before {
-  background: #dce6dd;
-}
 .proj-i-chat {
   border-radius: 5px;
 }
@@ -160,14 +155,16 @@
   inset: 1px auto 1px 3px;
   border-left: 1px solid currentColor;
 }
+.proj-i-project,
+.proj-i-folder,
 .proj-i-tray {
-  width: 16px;
-  height: 16px;
-  flex-basis: 16px;
+  width: var(--folder-glyph, 18px);
+  height: var(--folder-glyph, 18px);
+  flex-basis: var(--folder-glyph, 18px);
   border: 0;
-  color: inherit;
+  color: #627569;
 }
-.proj-i-tray svg {
+.proj-icon svg {
   display: block;
   width: 100%;
   height: 100%;
@@ -382,6 +379,9 @@
   }
   .proj-tree {
     max-height: 26dvh;
+  }
+  .proj-tree-row {
+    --folder-hit: 44px;
   }
   .proj-crumb {
     margin-bottom: 10px;

@@ -49,7 +49,7 @@
         </button>
         <button class="nav-action" id="new-chat"><span aria-hidden="true">＋</span>新对话</button>
         <button class="nav-action" id="open-skills">
-          <span aria-hidden="true">▦</span>技能仓库
+          <span aria-hidden="true">▦</span>学习工具
         </button>
         <button id="open-study" class="nav-action study-open">
           <span aria-hidden="true">◷</span>学习约定
@@ -133,6 +133,17 @@
               <section data-study-glance aria-label="学习约定"></section>
               <section class="heat-preview" data-heat-preview aria-label="近期学习热力图"></section>
             </div>
+            <section class="hub-reading" aria-labelledby="hub-reading-title">
+              <div class="hub-section-head">
+                <h2 id="hub-reading-title">一起读材料</h2>
+                <div class="hub-class-links">
+                  <button type="button" id="demo-lesson">读个示例</button>
+                  <button type="button" id="new-lesson" hidden>读新材料</button>
+                </div>
+              </div>
+              <div id="my-lessons" aria-live="polite"><p class="hub-wait">正在读取书签…</p></div>
+              <p class="workspace-status" id="desk-note" role="status"></p>
+            </section>
             <h2 class="activity-heading">进阶学习体验</h2>
             <nav class="hub-activities" aria-label="学习活动">
               <button type="button" class="hub-activity" data-hub-action="create">
@@ -174,17 +185,6 @@
                 </div>
               </div>
               <div id="hub-books" aria-live="polite"><p class="hub-wait">正在读取笔记本…</p></div>
-            </section>
-            <section class="hub-classroom" aria-labelledby="hub-classroom-title">
-              <div class="hub-section-head">
-                <h2 id="hub-classroom-title">我的课堂</h2>
-                <div class="hub-class-links">
-                  <button type="button" id="demo-lesson">读示范课</button>
-                  <button type="button" id="new-lesson">＋ 新建课堂</button>
-                </div>
-              </div>
-              <div id="my-lessons" aria-live="polite">正在读取课堂…</div>
-              <p class="workspace-status" id="desk-note" role="status"></p>
             </section>
             <span id="desk-date" hidden></span>
           </div>
@@ -330,7 +330,7 @@
           <div id="chat-tool-menu" class="course-tool-menu" hidden>
             <a href="#documents">选择已上传课件</a>
             <button type="button" id="tool-study-reminder">约学习提醒</button>
-            <button type="button" id="pick-skill">选择技能</button>
+            <button type="button" id="pick-skill">选用学习工具</button>
             <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
             <button type="button" id="tool-review-plan">
               排复习日期 <code>/review-plan</code>
@@ -447,18 +447,18 @@
         <div class="surface-column">
           <form id="course-form">
             <div class="drawer-heading">
-              <strong id="course-form-title">新建分段课堂</strong
+              <strong id="course-form-title">读一份新材料</strong
               ><button type="button" id="dismiss-course">取消</button>
             </div>
-            <label for="course-topic">这次想学什么？</label
-            ><input id="course-topic" maxlength="160" required placeholder="例如，读懂条件概率" />
             <label for="course-source">学习材料</label
             ><textarea
               id="course-source"
               maxlength="16000"
               rows="5"
-              placeholder="贴入要读的原文或讲义。也可以从示范课堂开始。"
+              placeholder="把想读的原文或讲义粘贴在这里"
             ></textarea>
+            <label for="course-topic">阅读主题（选填）</label
+            ><input id="course-topic" maxlength="160" placeholder="例如，读懂条件概率" />
             <p id="course-guidance"></p>
             <p role="status" id="course-error"></p>
             <button class="pine-button" type="submit">开始第一段 →</button>
