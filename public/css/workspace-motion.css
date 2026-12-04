@@ -1,0 +1,112 @@
+/* Routes commit immediately. The previous surface keeps its measured rectangle only
+   during the fade, outside flex layout and inaccessible to pointer and keyboard. */
+.chat-space > .workspace-leaving[hidden] {
+  display: var(--route-display) !important;
+  position: fixed;
+  z-index: 2;
+  inset: var(--route-y) auto auto var(--route-x);
+  inline-size: var(--route-w);
+  block-size: var(--route-h);
+  max-inline-size: none;
+  max-block-size: none;
+  box-sizing: border-box;
+  margin: 0;
+  pointer-events: none;
+  overflow: clip;
+}
+.sl-item {
+  position: relative;
+}
+.sl-item[hidden] {
+  display: none;
+}
+.sl-detail.sl-detail-leaving {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 1;
+  pointer-events: none;
+  background: #fbfbf9;
+}
+.sl-caret {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sl-detail:not([hidden], .sl-detail-leaving),
+  .sl-editor:not([hidden]) {
+    animation: workspace-detail-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@keyframes workspace-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-caret {
+    transition: none;
+  }
+}
+
+/* The preview uses its actual stats and 12-week grid for loading, so it follows
+   the same container queries and keeps exactly the height of the populated card. */
+.heat-preview[data-loading] :is(.hp-value, .hp-caption, .hp-period, .hp-detail, .hp-range),
+#heat-days[data-loading] button {
+  color: transparent;
+  background-color: #e9ece6;
+  border-radius: 3px;
+}
+.heat-preview[data-loading] :is(.hp-status, .hp-axis),
+.sl-page:has(.workspace-skeleton) .sl-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.heat-preview[data-loading] .hp-axis {
+  position: static;
+  inline-size: 1em;
+  block-size: auto;
+  visibility: hidden;
+}
+.sl-list.workspace-skeleton {
+  --skill-row: 44px;
+  min-block-size: calc(4 * var(--skill-row));
+  background: repeating-linear-gradient(
+      to bottom,
+      transparent 0 15px,
+      #e7ebe4 15px 27px,
+      transparent 27px var(--skill-row)
+    )
+    12px 0 / min(52%, 260px) 100% no-repeat;
+}
+.sl-page:has(.workspace-skeleton) .sl-folders {
+  min-block-size: 32px;
+}
+#memory-list[aria-busy='true']:empty {
+  min-block-size: 5rem;
+  background:
+    linear-gradient(#edf0e9, #edf0e9) 0 12px / 18% 10px no-repeat,
+    linear-gradient(#e8ece5, #e8ece5) 0 38px / min(62%, 24rem) 13px no-repeat;
+}
+#memory-list {
+  position: relative;
+}
+#memory-list .memory-leaving {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  background: #fbfbf9;
+  pointer-events: none;
+}
+.study-goal-card #loading:not([hidden]) {
+  min-block-size: 9rem;
+  background:
+    linear-gradient(#e8ece6, #e8ece6) 0 42px / min(56%, 18rem) 18px no-repeat,
+    linear-gradient(#edf0e9, #edf0e9) 0 90px / 8rem 35px no-repeat;
+}

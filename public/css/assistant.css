@@ -483,7 +483,7 @@
   height: 4px;
   border-radius: 50%;
   background: #41644e;
-  animation: chat-ink-beat 1.35s ease-in-out infinite;
+  animation: chat-ink-beat 1.35s var(--motion-ease) infinite;
 }
 .chat-ink i:nth-child(2) {
   animation-delay: 150ms;

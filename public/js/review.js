@@ -2,7 +2,11 @@ const form = document.querySelector('#enter-review');
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = form.querySelector('button');
+  if (button.disabled) return;
   button.disabled = true;
+  form.setAttribute('aria-busy', 'true');
+  const status = document.querySelector('#review-error');
+  status.textContent = '正在进入工作区…';
   try {
     const response = await fetch('/api/review/login', {
       method: 'POST',
@@ -13,7 +17,8 @@ form.addEventListener('submit', async (event) => {
     // The browser carries a notification's fragment across the sign-in redirect.
     location.replace('/companion.html' + location.hash);
   } catch (error) {
-    document.querySelector('#review-error').textContent = error.message || '暂时无法进入。';
+    status.textContent = error.message || '暂时无法进入。';
     button.disabled = false;
+    form.removeAttribute('aria-busy');
   }
 });

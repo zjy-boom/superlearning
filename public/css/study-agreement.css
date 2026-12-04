@@ -407,14 +407,13 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   #study-view .study-goal-card,
-  #study-view #study-guidance,
-  .study-settings-sheet[open] {
-    animation: study-rise-in 300ms ease-out both;
+  #study-view #study-guidance {
+    animation: study-rise-in 280ms var(--motion-ease) backwards;
   }
   #study-view :is(#study-to-course, #create button[type='submit']) {
     transition:
-      transform 120ms ease-out,
-      background-color 120ms ease-out;
+      transform var(--motion-press) var(--motion-ease),
+      opacity var(--motion-press) var(--motion-ease);
   }
 }
 @keyframes study-rise-in {

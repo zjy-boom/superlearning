@@ -1,0 +1,48 @@
+/* Both controls sit flush against a scrollport. Paint the keyboard ring inside it. */
+#sidebar :is(button, a[href]):focus-visible,
+#transcript .margin-note-link:focus-visible {
+  outline: 2px solid #397458;
+  outline-offset: -2px;
+}
+
+@media (max-width: 820px), (hover: none) and (pointer: coarse) {
+  .agent-shell {
+    --workspace-safe-top: max(
+      0px,
+      calc(env(safe-area-inset-top, 0px) - var(--workspace-vv-top, 0px))
+    );
+    --workspace-safe-bottom: max(
+      0px,
+      calc(env(safe-area-inset-bottom, 0px) - var(--workspace-vv-bottom-gap, 0px))
+    );
+    position: fixed;
+    inset-inline: 0;
+    top: var(--workspace-vv-top, 0px);
+    height: 100vh;
+    height: var(--workspace-vv-height, 100dvh);
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    padding-top: var(--workspace-safe-top);
+  }
+
+  .agent-shell > .chat-space {
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+
+  .agent-shell[data-view='chat'] > .chat-space {
+    padding-bottom: calc(8px + var(--workspace-safe-bottom));
+  }
+
+  .agent-shell #sidebar {
+    position: absolute;
+    inset-block-start: var(--workspace-safe-top);
+    padding-inline-start: calc(15px + env(safe-area-inset-left, 0px));
+    padding-block-end: calc(20px + var(--workspace-safe-bottom));
+  }
+}
+
+@media (max-width: 720px) {
+  .agent-shell #sidebar {
+    inset-block-start: calc(58px + var(--workspace-safe-top));
+  }
+}

@@ -8,10 +8,10 @@ const blockTags = { paragraph: 'p', blockquote: 'blockquote' };
 // and URLs never enter an HTML parser.
 function decodeEntities(text, doc) {
   if (!text.includes('&')) return text;
-  const decoder = doc.createElement('textarea');
+  const decoder = doc.createElement('span');
   return text.replace(/&(?:#\d{1,10}|#x[\da-f]{1,8}|[a-z][\da-z]{0,31});/gi, (entity) => {
     decoder.innerHTML = entity;
-    return decoder.value;
+    return decoder.textContent;
   });
 }
 

@@ -488,7 +488,13 @@ main {
 .progress-track div {
   height: 100%;
   background: #80a575;
-  transition: width 0.3s;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress-track div {
+    transition: transform var(--motion-press) var(--motion-ease);
+  }
 }
 .suggest-label {
   font-size: 12px;

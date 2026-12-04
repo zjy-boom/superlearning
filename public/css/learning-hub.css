@@ -60,7 +60,7 @@
   isolation: isolate;
   overflow: hidden;
   border-radius: clamp(16px, 1.8vw, 25px);
-  transition: transform 0.18s ease;
+  transition: transform var(--motion-press) var(--motion-ease);
 }
 .hub-activity:hover .hub-art {
   transform: translateY(-3px);

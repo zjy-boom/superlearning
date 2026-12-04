@@ -21,10 +21,54 @@
 #toggle-side[aria-expanded='false'] .sidebar-arrow {
   transform: translateX(29px) scaleX(-1);
 }
-.agent-shell.sidebar-collapsed {
-  grid-template-columns: minmax(0, 1fr);
+.agent-shell {
+  --side-width: 222px;
+}
+.agent-shell #sidebar {
+  display: flex;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--side-width);
+  z-index: 5;
+}
+.agent-shell #sidebar[inert] {
+  opacity: 0;
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-shell.side-ready #sidebar {
+    transition:
+      transform var(--motion-panel) var(--motion-ease),
+      opacity var(--motion-panel) var(--motion-ease);
+  }
+}
+@media (min-width: 721px) {
+  .agent-shell {
+    grid-template-columns: var(--side-width) minmax(0, 1fr);
+  }
+  .agent-shell.sidebar-collapsed {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+  .agent-shell > .chat-space {
+    grid-column: 2;
+  }
+}
+@media (min-width: 721px) and (max-width: 920px) {
+  .agent-shell {
+    --side-width: 185px;
+  }
 }
 @media (max-width: 720px) {
+  .agent-shell #sidebar {
+    inset-block-start: 58px;
+    width: min(240px, calc(100% - 32px));
+  }
+  .agent-shell:not(.show-sidebar) #sidebar {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-100%);
+  }
   .agent-bar #toggle-side {
     width: 44px;
     height: 44px;

@@ -1,0 +1,52 @@
+:root {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-press: 170ms;
+  --motion-panel: 280ms;
+}
+
+:where(button:enabled, a[href], summary, [role='button'], input[type='checkbox']) {
+  -webkit-tap-highlight-color: rgba(35, 61, 50, 0.12);
+}
+:where(button, a[href], summary, [role='button'], input, select, textarea):focus-visible {
+  outline: 2px solid #3d7258;
+  outline-offset: 3px;
+}
+.ask-form:has(#ask:focus-visible) {
+  border-color: #77917f;
+}
+:where(a[href], input[type='checkbox']):active {
+  opacity: 0.76;
+}
+@media (hover: hover) {
+  :where(button:enabled, a[href], summary, [role='button']):hover {
+    opacity: 0.86;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(button:enabled, a[href], summary, [role='button']) {
+    transition:
+      opacity var(--motion-press) var(--motion-ease),
+      transform var(--motion-press) var(--motion-ease);
+  }
+  :where(button:enabled, summary, [role='button']):active {
+    transform: scale(0.98);
+    opacity: 0.79;
+  }
+  dialog[open]::backdrop {
+    opacity: 1;
+    transition: opacity var(--motion-panel) var(--motion-ease);
+  }
+  dialog[data-panel-motion='closing']::backdrop {
+    opacity: 0;
+  }
+  @starting-style {
+    dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(button:enabled, a[href], summary, [role='button']):active {
+    opacity: 0.76;
+  }
+}

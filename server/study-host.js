@@ -10,6 +10,7 @@ import { chatAnswer, editSkills, listSkills } from './skills.js';
 import { createLessonService } from './lesson.js';
 import { editNotebook, getNotebook, listNotebooks } from './notebooks.js';
 import { createNotebookCoach } from './notebook-coach.js';
+import { createChatAnnotations } from './chat-annotations.js';
 import { openObsidianSync } from './obsidian-sync.js';
 import { openCourseDocuments } from './course-documents.js';
 import { openMemoryStore } from './memory.js';
@@ -589,6 +590,13 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     obsidian,
     documents,
     memory,
+    annotations: createChatAnnotations({
+      read: () => state,
+      update: (change) =>
+        stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
+      env,
+      memoryIsCurrent,
+    }),
     async removeDocument(id) {
       await update((s) => {
         documents.remove(id);

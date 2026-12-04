@@ -15,6 +15,19 @@ let confirming = null;
 let pending = false;
 let retry = null;
 let loadVersion = 0;
+let loaded = false;
+const rows = new Map();
+const exits = new Map();
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+reduced.addEventListener('change', () => {
+  if (reduced.matches)
+    list.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
+});
+const motion = { duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+const empty = document.createElement('li');
+empty.className = 'course-muted';
+empty.textContent =
+  '还没有学习记忆。可以在这里添加，也可以在对话里告诉同桌「请记住，讲概念时先举个例子」。';
 
 function button(label, click) {
   const control = document.createElement('button');
@@ -25,61 +38,123 @@ function button(label, click) {
   return control;
 }
 
-function render() {
-  list.replaceChildren();
-  if (!items.length) {
-    const empty = document.createElement('li');
-    empty.className = 'course-muted';
-    empty.textContent =
-      '还没有学习记忆。可以在这里添加，也可以在对话里告诉同桌「请记住，讲概念时先举个例子」。';
-    list.append(empty);
+function updateRow(row, item) {
+  const meta = document.createElement('small');
+  meta.textContent = [
+    item.kind === 'progress' ? '学习进度' : '学习偏好',
+    item.topic,
+    item.source === 'chat' ? '来自对话' : '手动记录',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const text = document.createElement('p');
+  text.textContent = item.text;
+  const actions = document.createElement('div');
+  actions.className = 'memory-actions';
+  if (confirming === item.id) {
+    const question = document.createElement('span');
+    question.textContent = '忘记这条记忆？';
+    actions.append(
+      question,
+      button('确认忘记', () =>
+        mutate({
+          action: 'forget',
+          id: item.id,
+          revision: item.revision,
+        }),
+      ),
+      button('取消', () => {
+        confirming = null;
+        retry = null;
+        render();
+        rows.get(item.id)?.node.querySelector('button')?.focus();
+      }),
+    );
+  } else {
+    actions.append(
+      button('编辑', () => openEditor(item)),
+      button('忘记', () => {
+        closeEditor();
+        confirming = item.id;
+        render();
+        rows.get(item.id)?.node.querySelector('button')?.focus();
+      }),
+    );
   }
-  for (const item of items) {
-    const row = document.createElement('li');
-    const meta = document.createElement('small');
-    meta.textContent = [
-      item.kind === 'progress' ? '学习进度' : '学习偏好',
-      item.topic,
-      item.source === 'chat' ? '来自对话' : '手动记录',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    const text = document.createElement('p');
-    text.textContent = item.text;
-    const actions = document.createElement('div');
-    actions.className = 'memory-actions';
-    if (confirming === item.id) {
-      const question = document.createElement('span');
-      question.textContent = '忘记这条记忆？';
-      actions.append(
-        question,
-        button('确认忘记', () =>
-          mutate({
-            action: 'forget',
-            id: item.id,
-            revision: item.revision,
-          }),
-        ),
-        button('取消', () => {
-          confirming = null;
-          retry = null;
-          render();
-          list.querySelectorAll('li')[items.indexOf(item)]?.querySelector('button')?.focus();
-        }),
-      );
-    } else {
-      actions.append(
-        button('编辑', () => openEditor(item)),
-        button('忘记', () => {
-          closeEditor();
-          confirming = item.id;
-          render();
-          list.querySelectorAll('li')[items.indexOf(item)]?.querySelector('button')?.focus();
-        }),
-      );
+  row.replaceChildren(meta, text, actions);
+}
+
+function render() {
+  const animate = loaded && !reduced.matches && !byId('memory-view').hidden;
+  const desired = new Set(items.map((item) => item.id));
+  // Batch reads on either side of the DOM update. The grid is laid out once;
+  // surviving rows visually settle using a transform and keep their DOM/focus.
+  const positions = animate
+    ? new Map([...rows].map(([id, row]) => [id, row.node.offsetTop]))
+    : new Map();
+  if (items.length) empty.remove();
+  for (const [id, { node }] of rows) {
+    if (desired.has(id)) continue;
+    rows.delete(id);
+    if (!animate) {
+      node.remove();
+      continue;
     }
-    row.append(meta, text, actions);
-    list.append(row);
+    node.inert = true;
+    node.setAttribute('aria-hidden', 'true');
+    node.classList.add('memory-leaving');
+    node.style.top = positions.get(id) + 'px';
+    list.append(node);
+    const exit = node.animate(
+      [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-3px)' }],
+      motion,
+    );
+    exits.set(id, { node, exit });
+    exit.onfinish = () => {
+      node.remove();
+      exits.delete(id);
+    };
+  }
+  let cursor = list.firstElementChild;
+  for (const item of items) {
+    const leaving = exits.get(item.id);
+    if (leaving) {
+      leaving.exit.cancel();
+      exits.delete(item.id);
+      leaving.node.classList.remove('memory-leaving');
+      leaving.node.style.removeProperty('top');
+      leaving.node.removeAttribute('aria-hidden');
+      leaving.node.inert = false;
+      rows.set(item.id, { node: leaving.node });
+    }
+    const row = rows.get(item.id) || { node: document.createElement('li') };
+    const stamp = JSON.stringify([item, confirming === item.id]);
+    if (row.stamp !== stamp) {
+      updateRow(row.node, item);
+      row.stamp = stamp;
+    }
+    rows.set(item.id, row);
+    if (cursor !== row.node) list.insertBefore(row.node, cursor);
+    cursor = row.node.nextElementSibling;
+  }
+  if (!items.length && !empty.isConnected) list.prepend(empty);
+  if (animate) {
+    const next = [...rows].map(([id, row]) => [
+      row.node,
+      positions.has(id) ? positions.get(id) - row.node.offsetTop : null,
+    ]);
+    for (const [node, shift] of next) {
+      if (shift === null)
+        node.animate(
+          [
+            { opacity: 0, transform: 'translateY(3px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          motion,
+        );
+      else if (shift)
+        node.animate([{ transform: 'translateY(' + shift + 'px)' }, { transform: 'none' }], motion);
+    }
   }
   lock(pending);
 }
@@ -139,17 +214,25 @@ async function request(body) {
 
 async function refresh() {
   const version = ++loadVersion;
-  status.textContent = '正在读取记忆…';
+  if (!loaded) {
+    list.setAttribute('aria-busy', 'true');
+    status.textContent = '正在读取记忆…';
+  }
   try {
     const fresh = await request();
     if (version !== loadVersion) return false;
-    items = fresh;
-    render();
+    if (!loaded || JSON.stringify(items) !== JSON.stringify(fresh)) {
+      items = fresh;
+      render();
+    }
+    loaded = true;
     status.textContent = '';
     return true;
   } catch (error) {
     if (version === loadVersion) status.textContent = error.message;
     return false;
+  } finally {
+    if (version === loadVersion) list.removeAttribute('aria-busy');
   }
 }
 
@@ -157,16 +240,40 @@ async function mutate(body) {
   if (pending) return;
   pending = true;
   ++loadVersion;
-  lock(true);
+  list.removeAttribute('aria-busy');
   const key = JSON.stringify(body);
+  const oldItems = items;
+  if (retry?.key !== key) retry = { key, requestId: crypto.randomUUID() };
+  if (body.action === 'forget') items = items.filter((item) => item.id !== body.id);
+  else if (body.action === 'update')
+    items = items.map((item) => (item.id === body.id ? { ...item, ...body } : item));
+  else items = [{ ...body, id: retry.requestId, source: 'manual' }, ...items];
+  render();
+  status.textContent = '正在保存…';
   try {
-    if (retry?.key !== key) retry = { key, requestId: crypto.randomUUID() };
-    items = await request({ ...body, requestId: retry.requestId });
+    const saved = await request({ ...body, requestId: retry.requestId });
+    if (body.action === 'add') {
+      const confirmed = saved.find(
+        (item) =>
+          !oldItems.some((old) => old.id === item.id) &&
+          item.text === body.text &&
+          item.kind === body.kind &&
+          (item.topic || '') === body.topic,
+      );
+      if (confirmed && rows.has(retry.requestId)) {
+        rows.set(confirmed.id, rows.get(retry.requestId));
+        rows.delete(retry.requestId);
+      }
+    }
+    items = saved;
+    loaded = true;
     confirming = null;
     closeEditor();
     render();
     status.textContent = body.action === 'forget' ? '已忘记这条记忆。' : '已保存记忆。';
   } catch (error) {
+    items = oldItems;
+    render();
     if (error.status === 409 || error.status === 404) {
       if (!(await refresh())) return;
       const current = items.find((item) => item.id === body.id);
@@ -218,7 +325,10 @@ editor.addEventListener('submit', (event) => {
 });
 document.addEventListener('kanshan:view-changed', ({ detail }) => {
   if (detail.view === 'memory' && !pending) {
-    confirming = null;
+    if (confirming) {
+      confirming = null;
+      render();
+    }
     refresh();
   }
 });
