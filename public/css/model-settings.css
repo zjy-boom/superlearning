@@ -1,0 +1,122 @@
+.agent-bar #model-status {
+  display: block;
+  margin-inline-start: auto;
+  max-width: min(44vw, 30rem);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 8px;
+  color: #4f6558;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 8px;
+}
+#model-status::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: #969d96;
+}
+#model-status[data-configured='true']::before {
+  background: #658c71;
+}
+#model-status:hover,
+#model-close:hover {
+  background: #edf1e9;
+}
+#study-model-status {
+  font: inherit;
+  color: #345342;
+  background: none;
+  border: 0;
+  padding: 5px 0;
+}
+#model-dialog {
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 22px;
+  border: 1px solid #dce2d9;
+  border-radius: 16px;
+  color: #24332a;
+  background: #fffefa;
+}
+#model-dialog::backdrop {
+  background: rgb(25 40 32 / 24%);
+}
+#model-form header,
+#model-form footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#model-heading {
+  font-size: 20px;
+  margin: 0;
+}
+#model-form button {
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  padding: 8px 12px;
+}
+#model-form #model-close {
+  padding: 4px 10px;
+  font-size: 22px;
+}
+#model-current,
+#model-form small {
+  color: #626d63;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#model-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+#model-fields label {
+  display: block;
+  font-size: 13px;
+  margin: 12px 0 5px;
+}
+#model-fields :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #b6c2b8;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+#model-fields small {
+  display: block;
+  margin-top: 7px;
+}
+#model-form footer {
+  margin-top: 18px;
+}
+#model-form #model-apply {
+  background: #233d32;
+  color: white;
+  margin-inline-start: auto;
+}
+#model-form button:disabled {
+  opacity: 0.55;
+}
+#model-error {
+  color: #913d36;
+  font-size: 13px;
+}

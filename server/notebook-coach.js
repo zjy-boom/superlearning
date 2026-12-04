@@ -13,10 +13,18 @@ function locate(state, { id, sectionId, attemptId }) {
   return { book, section, attempt };
 }
 
-export function createNotebookCoach({ read, update, env, memoryContext, memoryIsCurrent }) {
+export function createNotebookCoach({
+  read,
+  update,
+  env,
+  getEnv = () => env,
+  memoryContext,
+  memoryIsCurrent,
+}) {
   const memory = createLessonMemory({ memoryContext, memoryIsCurrent });
   const inFlight = new Map();
   return async function coach(input) {
+    const env = getEnv();
     const { book, section, attempt } = locate(read(), input);
     if (attempt.coaching) return { attemptId: attempt.id, text: attempt.coaching };
     if (!modelConfigured(env)) throw fail(503, '助教模型暂未连接。');

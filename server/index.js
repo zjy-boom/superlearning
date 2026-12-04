@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { modelConfigured, reply } from './coach.js';
-import { supportsDeepThinking } from './tool-harness.js';
+import { describeModel } from './model-profiles.js';
 import { openStudyHost } from './study-host.js';
 import { createTelegramChannel } from './study-telegram.js';
 import { openReview } from './review.js';
@@ -273,12 +273,21 @@ export function createServer(env = process.env, personalHost = null, review = nu
           const chatId = new URL(req.url, 'http://localhost').searchParams.get('chatId');
           return send(res, 200, { annotations: companion.annotations.list(chatId) });
         }
-        if (pathname === '/api/companion/chats' && req.method === 'GET')
+        if (pathname === '/api/companion/models') {
+          if (req.method === 'GET') return send(res, 200, companion.models.list());
+          if (req.method !== 'POST') throw fail(405, '请求方法无效。');
+          if (!req.headers.origin) throw fail(403, '请从当前工作区配置模型。');
+          return send(res, 200, await companion.models.change(await readJson(req, 8192)));
+        }
+        if (pathname === '/api/companion/chats' && req.method === 'GET') {
+          const status = companion.models?.status() ?? describeModel(env);
           return send(res, 200, {
             threads: companion.chats(),
-            model: modelConfigured(env),
-            deepThinkingAvailable: supportsDeepThinking(env),
+            model: status.configured,
+            deepThinkingAvailable: status.deepThinkingAvailable,
+            modelStatus: status,
           });
+        }
         if (pathname === '/api/companion/state' && req.method === 'GET')
           return send(res, 200, { ...companion.snapshot(), reviewMode: !!review });
         if (req.method !== 'POST') throw fail(405, '请求方法无效。');

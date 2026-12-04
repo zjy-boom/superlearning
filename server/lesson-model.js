@@ -1,4 +1,5 @@
 import { hasToolMarkup } from './model-output.js';
+import { outputLimit } from './coach.js';
 import { supportsDeepThinking } from './tool-harness.js';
 
 const teacher =
@@ -20,7 +21,7 @@ async function completion(env, system, input, budget, options = {}) {
       body: JSON.stringify({
         model: env.MODEL_NAME,
         ...options,
-        max_tokens: budget,
+        ...outputLimit(env, budget),
         messages: [
           {
             role: 'system',

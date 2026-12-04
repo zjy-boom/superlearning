@@ -1,10 +1,11 @@
+import { noteWidthBounds } from './margin-note-placement.js';
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 // A reader's desktop size and mobile position belong to this open workspace.
 // Switching to a new passage releases only the desktop anchor.
-export function enableMarginNoteGeometry(canvas, panel) {
+export function enableMarginNoteGeometry(canvas, panel, requestAlign) {
   const workspace = canvas.closest('.chat-space');
-  const head = panel.querySelector('.margin-note-head');
   const grips = new Map();
   const labels = {
     top: '从上边缘调整旁批高度',
@@ -25,7 +26,7 @@ export function enableMarginNoteGeometry(canvas, panel) {
     grip.setAttribute('aria-label', label);
     grip.setAttribute('aria-controls', panel.id);
     grip.title = label + '（可用方向键）';
-    if (mode === 'move') head.querySelector('.margin-note-close').before(grip);
+    if (mode === 'move') panel.prepend(grip);
     else panel.append(grip);
     grips.set(mode, grip);
   }
@@ -45,18 +46,16 @@ export function enableMarginNoteGeometry(canvas, panel) {
       return { min: 0, max, value: Math.round(liftFraction * max) };
     }
     if (mode === 'width') {
-      // --note-gap may be an unresolved clamp() when read as a custom property.
-      const gap = clamp(workspace.clientWidth * 0.022, 18, 32);
       return {
-        min: 245,
-        max: Math.max(245, Math.min(500, workspace.clientWidth - 520 - gap)),
+        ...noteWidthBounds(workspace.clientWidth, canvas.dataset.noteRails),
         value: panel.offsetWidth,
       };
     }
     const top = Math.max(0, panel.getBoundingClientRect().top - canvas.getBoundingClientRect().top);
     const value = panel.offsetHeight;
     const max = Math.max(value, mode === 'top' ? top + value - 12 : canvas.clientHeight - top - 12);
-    return { min: Math.min(value, max, 225), max, value, top };
+    const minimum = panel.classList.contains('has-multiple') ? 360 : 225;
+    return { min: Math.min(value, max, minimum), max, value, top };
   }
 
   function describe(mode, bounds, value) {
@@ -76,7 +75,8 @@ export function enableMarginNoteGeometry(canvas, panel) {
       liftFraction = bounds.max ? value / bounds.max : 0;
       panel.style.setProperty('--mobile-note-shift', -value + 'px');
     } else if (mode === 'width') {
-      canvas.style.setProperty('--margin-user-width', value + 'px');
+      canvas.style.setProperty('--margin-user-' + panel.dataset.noteSide + '-width', value + 'px');
+      requestAlign();
     } else {
       const y = mode === 'top' ? bounds.top + bounds.value - value : bounds.top;
       panel.style.setProperty('--margin-pinned-y', y + 'px');
@@ -109,14 +109,16 @@ export function enableMarginNoteGeometry(canvas, panel) {
     drawFrame = 0;
     if (!drag) return;
     const { mode, bounds, start, latest } = drag;
-    const changeInValue = mode === 'bottom' ? latest - start : start - latest;
+    const growsForward =
+      mode === 'bottom' || (mode === 'width' && panel.dataset.noteSide === 'left');
+    const changeInValue = growsForward ? latest - start : start - latest;
     change(mode, bounds, bounds.value + changeInValue);
   }
 
   // Chromium can consume the next tap to stop a native fling even though the
   // grip is already moving via pointer capture. Keep this guard off the
   // reading surface, text inputs, and genuine header buttons.
-  head.addEventListener(
+  panel.addEventListener(
     'touchstart',
     (event) => {
       if (drag?.mode === 'move' && event.cancelable) event.preventDefault();
@@ -127,7 +129,8 @@ export function enableMarginNoteGeometry(canvas, panel) {
   panel.addEventListener('pointerdown', (event) => {
     if (drag || !event.isPrimary || event.button !== 0) return;
     const grip = event.target.closest('[data-note-handle]');
-    const movingHeader = head.contains(event.target) && !event.target.closest('button, a, input');
+    const movingHeader =
+      event.target.closest('.margin-note-head') && !event.target.closest('button, a, input');
     const mode = grip?.dataset.noteHandle ?? (movingHeader && isCompact() ? 'move' : null);
     if (!mode) return;
     const start = mode === 'width' ? event.clientX : event.clientY;
@@ -161,8 +164,14 @@ export function enableMarginNoteGeometry(canvas, panel) {
   panel.addEventListener('keydown', (event) => {
     const mode = event.target.dataset.noteHandle;
     if (!mode) return;
-    const increment = mode === 'width' ? 'ArrowLeft' : mode === 'bottom' ? 'ArrowDown' : 'ArrowUp';
-    const decrement = mode === 'width' ? 'ArrowRight' : mode === 'bottom' ? 'ArrowUp' : 'ArrowDown';
+    const [increment, decrement] =
+      mode === 'width'
+        ? panel.dataset.noteSide === 'left'
+          ? ['ArrowRight', 'ArrowLeft']
+          : ['ArrowLeft', 'ArrowRight']
+        : mode === 'bottom'
+          ? ['ArrowDown', 'ArrowUp']
+          : ['ArrowUp', 'ArrowDown'];
     if (![increment, decrement, 'Home', 'End'].includes(event.key)) return;
     const bounds = measure(mode);
     const steps = {

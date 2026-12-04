@@ -60,6 +60,7 @@ export function createLessonService({
   read,
   update,
   env = {},
+  getEnv = () => env,
   now = Date.now,
   memoryContext,
   memoryIsCurrent,
@@ -126,13 +127,14 @@ export function createLessonService({
       );
       return {
         lessons: lessons.sort((a, b) => b.updatedAt - a.updatedAt),
-        model: modelConfigured(env),
+        model: modelConfigured(getEnv()),
       };
     },
     get(id) {
       return visible(lookup(read(), id));
     },
     start(input) {
+      const env = getEnv();
       return mutate('start', input, 'new', async () => {
         const topic = text(input.topic, 160, '学习主题');
         const source =
@@ -185,6 +187,7 @@ export function createLessonService({
       });
     },
     next(input) {
+      const env = getEnv();
       return mutate('next', input, 'next/' + input?.lessonId, async () => {
         const lesson = lookup(read(), input.lessonId);
         if (lesson.segments.at(-1)?.id !== input.afterSegmentId)
@@ -200,6 +203,7 @@ export function createLessonService({
       });
     },
     tutor(input) {
+      const env = getEnv();
       const lock = ['tutor', input?.lessonId, input?.segmentId].join('/');
       return mutate('tutor', input, lock, async () => {
         const lesson = lookup(read(), input.lessonId);

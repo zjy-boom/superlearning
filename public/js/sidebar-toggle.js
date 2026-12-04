@@ -110,7 +110,7 @@ compact.addEventListener('change', () => {
 });
 document.addEventListener('kanshan:view-changed', closeMobile);
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && mobileOpen) {
+  if (event.key === 'Escape' && mobileOpen && !document.querySelector('dialog[open]')) {
     event.preventDefault();
     closeMobile();
     toggle.focus();
@@ -118,7 +118,13 @@ document.addEventListener('keydown', (event) => {
 });
 for (const event of ['pointerdown', 'focusin']) {
   document.addEventListener(event, ({ target }) => {
-    if (mobileOpen && !sidebar.contains(target) && !toggle.contains(target)) closeMobile();
+    if (
+      mobileOpen &&
+      !sidebar.contains(target) &&
+      !toggle.contains(target) &&
+      !target.closest('dialog[open]')
+    )
+      closeMobile();
   });
 }
 render();

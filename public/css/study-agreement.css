@@ -252,14 +252,6 @@
   flex: none;
   min-width: 44px;
 }
-#messages-history {
-  margin-top: 8px;
-}
-#study-view #messages-history > summary {
-  width: fit-content;
-  gap: 12px;
-  font-size: 12px;
-}
 #study-view .messages {
   min-width: 0;
   max-height: min(42dvh, 320px);
@@ -279,9 +271,6 @@
 }
 .study-archive {
   min-width: 0;
-}
-.study-archive:not(:has(details:not([hidden]))) {
-  display: none;
 }
 #study-view .support {
   margin: 0;

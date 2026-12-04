@@ -64,7 +64,7 @@ function validateCapacity(state, { notes, note }) {
   if (total >= 1600) throw fail(409, '当前工作区的批注问答已满。');
 }
 
-export function createChatAnnotations({ read, update, env, memoryIsCurrent }) {
+export function createChatAnnotations({ read, update, env, getEnv = () => env, memoryIsCurrent }) {
   const pending = new Map();
   return {
     list(chatId) {
@@ -73,6 +73,7 @@ export function createChatAnnotations({ read, update, env, memoryIsCurrent }) {
       return structuredClone((state.chatAnnotations || []).filter((n) => n.chatId === chatId));
     },
     async ask(request) {
+      const env = getEnv();
       const { requestId, chatId } = request;
       if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(requestId))
         throw fail(400, '旁批的问题编号无效。');

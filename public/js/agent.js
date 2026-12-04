@@ -2,6 +2,8 @@ import { switchView } from './workspace.js';
 import { revealPanel } from './panel-motion.js';
 import { selectedSkillId, clearSkill, appendSkillTrace } from './skill-library.js';
 import { makeResourceDraggable } from './project-drag.js';
+import { renameButton } from './resource-rename.js';
+import { showInitialModel } from './model-settings.js';
 import { appendToolsAndSources, documentHash, uploadCourseFile } from './course-documents.js';
 import { pendingReply, phaseLabel, sendChat, thinkingDetails } from './chat-feedback.js';
 import { renderMarkdown } from './chat-markdown.js';
@@ -11,6 +13,10 @@ let chatLocation = location.hash === '#chat' ? (history.state?.chatLocation ?? n
 let chatGeneration = 0;
 let loadingThreads;
 const input = el('ask');
+const welcomePlaceholder = input.placeholder;
+const toolMenu = el('chat-tool-menu');
+const toolbar = el('ask-form').querySelector('.ask-tools');
+const studyAction = el('chat-study-action');
 const marginNotes = createChatMarginNotes();
 const thinkingToggle = el('chat-thinking');
 const thinkingKey = 'kanshan.chat.deepThinking';
@@ -97,11 +103,30 @@ function savedContext(thread) {
   return ids.filter((id) => files.has(id) && !deletedDocuments.has(id)).map((id) => files.get(id));
 }
 function setToolMenu(open) {
-  revealPanel(el('chat-tool-menu'), open);
+  revealPanel(toolMenu, open);
   el('chat-tools').setAttribute('aria-expanded', String(open));
 }
-el('chat-tools').onclick = () =>
-  setToolMenu(el('chat-tools').getAttribute('aria-expanded') !== 'true');
+function configureComposer(hasChat) {
+  if (hasChat === (thinkingToggle.parentNode === toolbar)) return;
+  if (hasChat) {
+    toolbar.insertBefore(thinkingToggle, el('chat-tools'));
+    toolbar.insertBefore(el('chat-upload'), el('chat-tools'));
+    toolbar.insertBefore(studyAction, el('ask-send'));
+  } else {
+    toolMenu.prepend(el('chat-upload'), thinkingToggle, studyAction);
+  }
+  input.rows = hasChat ? 2 : 1;
+  input.placeholder = hasChat ? '聊聊你正学到哪儿，也可以问我别的事…' : welcomePlaceholder;
+}
+el('chat-tools').onclick = (event) => {
+  const open = el('chat-tools').getAttribute('aria-expanded') !== 'true';
+  setToolMenu(open);
+  if (open && event.detail === 0)
+    toolMenu.querySelector(':is(a,button):not([hidden],:disabled)')?.focus({ preventScroll: true });
+};
+document.addEventListener('pointerdown', (event) => {
+  if (!toolMenu.hidden && !event.target.closest('#chat-tool-menu, #chat-tools')) setToolMenu(false);
+});
 el('chat-tool-menu').addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   event.preventDefault();
@@ -377,19 +402,31 @@ function syncRows(container, rows) {
 
 function drawThreads() {
   const list = el('threads');
-  const buttons = new Map([...list.children].map((button) => [button.dataset.key, button]));
+  const existing = new Map([...list.children].map((row) => [row.dataset.key, row]));
   const rows = [];
   function entry(key, title, current, onClick) {
-    let button = buttons.get(key);
-    if (!button) {
-      button = document.createElement('button');
+    let row = existing.get(key);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'recent-chat-row';
+      row.dataset.key = key;
+      const button = document.createElement('button');
       button.dataset.key = key;
       button.onclick = onClick;
+      row.append(button);
       if (key.startsWith('chat:')) makeResourceDraggable(button, 'chat', key.slice(5));
     }
-    if (button.textContent !== title) button.textContent = title;
+    const button = row.firstElementChild;
+    if (button.title !== title || !button.textContent) {
+      button.textContent = button.title = title;
+      if (key.startsWith('chat:')) {
+        const edit = renameButton('chat', key.slice(5), title);
+        if (button.nextElementSibling) button.nextElementSibling.replaceWith(edit);
+        else row.append(edit);
+      }
+    }
     button.classList.toggle('selected', current);
-    rows.push(button);
+    rows.push(row);
   }
   for (const turn of pendingTurns.values()) {
     if (!turn.body || turn.body.id) continue;
@@ -414,6 +451,15 @@ function drawThreads() {
   syncRows(list, rows);
 }
 
+document.addEventListener('kanshan:chat-renamed', ({ detail: { id, title } }) => {
+  const thread = threads.find((item) => item.id === id);
+  if (thread) thread.title = title;
+  const pending = pendingTurns.get(id);
+  if (pending) pending.renamedTitle = title;
+  titlesDuringLoad?.set(id, title);
+  drawThreads();
+});
+
 let renderedThread = null;
 let renderedMessages = [];
 let optimisticUser;
@@ -427,10 +473,12 @@ function draw({ keepScroll = false, reveal = false } = {}) {
   transcript.setAttribute('aria-busy', String(opening));
   el('ask-form').inert = opening;
   document.body.classList.toggle('has-chat', hasChat);
+  configureComposer(hasChat);
   el('file-resource').dataset.chat = thread?.id || '';
   if (document.body.dataset.view === 'chat') el('file-resource').hidden = !thread;
   el('welcome').hidden = hasChat;
-  el('quick-prompts').hidden = hasChat;
+  if (document.body.dataset.view === 'chat')
+    el('view-title').textContent = hasChat ? '自由对话' : '看山同桌';
   drawThreads();
   const rows = opening ? [openingChat.skeleton] : [];
   const nextMessages = [];
@@ -568,22 +616,26 @@ async function api() {
   if (!r.ok) throw new Error(data.error || '未能连接');
   return data;
 }
+let titlesDuringLoad;
 function loadThreads() {
   if (loadingThreads) return loadingThreads;
   const before = new Map(threads.map((thread) => [thread.id, thread]));
+  titlesDuringLoad = new Map();
   loadingThreads = api()
     .then((data) => {
       // Keep replies that finished while this snapshot was in flight.
       const changed = threads.filter((thread) => before.get(thread.id) !== thread);
       const changedIds = new Set(changed.map((thread) => thread.id));
-      threads = [...changed, ...data.threads.filter((thread) => !changedIds.has(thread.id))];
-      thinkingToggle.hidden = data.deepThinkingAvailable !== true;
-      const mode = data.model ? '模型已配置' : '本地工具模式';
-      el('model-status').textContent = mode;
-      el('study-model-status').textContent = mode;
+      const fetched = data.threads.filter((thread) => !changedIds.has(thread.id));
+      for (const thread of fetched) {
+        if (titlesDuringLoad.has(thread.id)) thread.title = titlesDuringLoad.get(thread.id);
+      }
+      threads = [...changed, ...fetched];
+      showInitialModel(data);
     })
     .finally(() => {
       loadingThreads = null;
+      titlesDuringLoad = null;
     });
   return loadingThreads;
 }
@@ -625,6 +677,7 @@ el('ask-form').onsubmit = (e) => {
 };
 function finishTurn(turn, t) {
   pendingTurns.delete(turn.key);
+  if (turn.renamedTitle) t = { ...t, title: turn.renamedTitle };
   threads = [t, ...threads.filter((existing) => existing.id !== t.id)];
   if (t.messages.at(-1)?.reminderReceipt)
     document.dispatchEvent(new Event('kanshan:agreement-saved'));

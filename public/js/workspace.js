@@ -16,13 +16,13 @@ const views = {
   study: '学习约定',
   time: '学习热力图',
   memory: '学习记忆',
-  skills: '技能仓库',
+  skills: '学习工具',
   projects: '项目',
   documents: '课件库',
-  setup: '新建课堂',
+  setup: '读新材料',
 };
 let setupLocation = null;
-let view = 'desk';
+let view = 'chat';
 let epoch = 0;
 let listEpoch = 0;
 let lesson;
@@ -87,7 +87,7 @@ reducedMotion.addEventListener('change', () => {
   if (reducedMotion.matches) finishViewMotion?.();
 });
 
-export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
+export function switchView(next, hash = '#' + next) {
   if (view !== next) {
     changePanel(el(view + '-view'), el(next + '-view'));
     epoch++;
@@ -95,7 +95,8 @@ export function switchView(next, hash = next === 'desk' ? '' : '#' + next) {
   }
   view = next;
   el(next + '-view').hidden = false;
-  el('view-title').textContent = views[next];
+  el('view-title').textContent =
+    next === 'chat' && !document.body.classList.contains('has-chat') ? '看山同桌' : views[next];
   for (const [id, active] of [
     ['home-nav', ['desk', 'reader', 'setup', 'hub', 'notebook', 'documents'].includes(next)],
     ['open-study', next === 'study'],
@@ -134,25 +135,107 @@ async function request(suffix = '', body) {
   if (key) retries.delete(key);
   return data;
 }
+// Reading an earlier segment changes the bookmark even when the lesson itself is unchanged.
+// Keep a local bookmark for each workspace lesson without copying its body.
+const readingPositions = new Map();
+const bookmarkPrefix = 'kanshan.reading-position.';
+function readPosition(id) {
+  const current = readingPositions.get(id);
+  try {
+    const saved = JSON.parse(localStorage.getItem(bookmarkPrefix + id));
+    if (
+      Number.isInteger(saved?.part) &&
+      saved.part >= 1 &&
+      Number.isFinite(saved.at) &&
+      (!current || saved.at > current.at)
+    )
+      return saved;
+  } catch {
+    /* Storage can be unavailable in private browsing. */
+  }
+  return current;
+}
+function markPosition(part, segment) {
+  // In local reading mode the generated label is just "原文选读 · 第 N 段".
+  // A Markdown heading in the source, or a teacher-authored heading, can identify the passage.
+  const heading =
+    segment.mode === 'reading'
+      ? segment.text.match(/^\s{0,3}#{1,6}[ \t]+([^\r\n]+?)(?:[ \t]+#+)?\s*$/u)?.[1]
+      : segment.title;
+  const title = heading
+    ?.trim()
+    .replace(/^第\s*[\d一二三四五六七八九十百零〇两]+\s*[段节章](?:$|\s*[：:·.、—-]\s*|\s+)/u, '')
+    .trim();
+  const entry = { part, at: Date.now() };
+  if (title && title !== lesson.title && title !== '原文选读')
+    entry.title = Array.from(title).slice(0, 80).join('');
+  readingPositions.set(lesson.id, entry);
+  try {
+    localStorage.setItem(bookmarkPrefix + lesson.id, JSON.stringify(entry));
+  } catch {
+    /* The in-memory bookmark still works for this visit. */
+  }
+}
+function readingRow(item, featured = false) {
+  const button = node('button', '', featured ? 'reading-feature' : 'reading-row');
+  button.type = 'button';
+  const copy = node('span', '', 'reading-copy');
+  const position = item?.position;
+  const lastPart =
+    item && Math.max(1, Math.min(position?.part ?? item.segmentCount, item.segmentCount));
+  copy.append(node('strong', item?.title ?? '从你的讲义开始'));
+  const detail = !item
+    ? '贴一段原文，读到哪句有疑问就问哪句。'
+    : item.finishedAt
+      ? '已读完 · 共 ' + item.segmentCount + ' 段'
+      : (position ? '本机上次打开' : '可从这里继续') + ' · 第 ' + lastPart + ' 段';
+  const metadata = node('small', detail);
+  if (!item?.finishedAt && position?.part === lastPart && typeof position?.title === 'string') {
+    const chapter = node('span', ' · ' + position.title, 'reading-chapter');
+    chapter.title = position.title;
+    metadata.append(chapter);
+  }
+  copy.append(metadata);
+  const action = node(
+    'span',
+    !item ? '粘贴材料' : item.finishedAt ? '回顾' : '继续读',
+    'reading-action',
+  );
+  const arrow = node('span', '→');
+  arrow.setAttribute('aria-hidden', 'true');
+  action.append(arrow);
+  button.append(copy, action);
+  button.onclick = () =>
+    item ? openLesson(item.id, item.finishedAt ? 0 : lastPart - 1) : showSetup();
+  return button;
+}
 function renderList() {
   const list = el('my-lessons');
-  list.replaceChildren();
-  if (!summaries.length) {
-    list.append(
-      node('p', '还没有课堂。可以先读上面的示范课，或把自己的讲义带进来。', 'empty-list'),
-    );
-    return;
-  }
-  for (const item of summaries) {
-    const b = node('button', '', 'lesson-row'),
-      name = node('span', '');
-    name.append(
-      node('strong', item.title),
-      node('small', item.finishedAt ? '已读完' : '已讲 ' + item.segmentCount + ' 段'),
-    );
-    b.append(node('i', '▤', 'lesson-icon'), name, node('b', '→'));
-    b.onclick = () => openLesson(item.id);
-    list.append(b);
+  const wasExpanded = list.querySelector('details')?.open ?? false;
+  // The built-in example has its own entry. Reserve the main action for the learner's work.
+  const own = summaries
+    .filter((item) => !item.demo)
+    .map((item) => {
+      const position = readPosition(item.id);
+      return { ...item, position, recent: Math.max(item.updatedAt || 0, position?.at || 0) };
+    });
+  own.sort(
+    (a, b) => Number(Boolean(a.finishedAt)) - Number(Boolean(b.finishedAt)) || b.recent - a.recent,
+  );
+  const [first, ...rest] = own;
+  el('hub-reading-title').textContent = !first
+    ? '一起读材料'
+    : first.finishedAt
+      ? '读过的材料'
+      : '接着读';
+  el('new-lesson').hidden = !first;
+  list.replaceChildren(readingRow(first, true));
+  if (rest.length) {
+    const more = node('details', '', 'reading-history');
+    more.open = wasExpanded;
+    more.append(node('summary', '其他阅读（' + rest.length + '）'));
+    for (const item of rest) more.append(readingRow(item));
+    list.append(more);
   }
 }
 async function refreshList() {
@@ -164,23 +247,33 @@ async function refreshList() {
     model = data.model;
     renderList();
   } catch (err) {
-    if (generation === listEpoch) el('my-lessons').textContent = err.message;
+    if (generation === listEpoch) {
+      el('new-lesson').hidden = false;
+      const retry = node('button', '重新读取', 'hub-retry');
+      retry.type = 'button';
+      retry.onclick = refreshList;
+      el('my-lessons').replaceChildren(node('span', err.message), retry);
+    }
   }
 }
 function home() {
   switchView('desk');
   refreshList();
 }
+document.addEventListener('kanshan:model-changed', (event) => {
+  model = event.detail.configured;
+  refreshList();
+});
 function showSetup(topic = '', source = '', location = null) {
   setupLocation = location;
   el('course-topic').value = topic.slice(0, 160);
   el('course-source').value = source.slice(0, 16000);
   el('course-guidance').textContent = model
-    ? '主讲每次只讲一段，由你决定何时继续。'
-    : '本地阅读可使用自己的材料或示范课。粘贴材料后就能按段阅读。';
+    ? '按段阅读，也可以只填主题，让看山讲给你听。'
+    : '粘贴材料后，就能逐段阅读和提问。';
   el('course-error').textContent = '';
   switchView('setup');
-  el(topic ? 'course-source' : 'course-topic').focus();
+  el('course-source').focus();
 }
 function showLesson(data, initialIndex) {
   if (!data.segments?.length) throw Error('课堂缺少讲义。请重新打开。');
@@ -196,7 +289,10 @@ async function openLesson(id, initialIndex) {
   const generation = ++epoch;
   try {
     const data = await request('?id=' + encodeURIComponent(id));
-    if (epoch === generation) showLesson(data, initialIndex);
+    if (epoch === generation) {
+      const position = readPosition(id);
+      showLesson(data, initialIndex ?? (position ? position.part - 1 : undefined));
+    }
   } catch (err) {
     if (epoch === generation) el('desk-note').textContent = err.message;
   }
@@ -234,6 +330,7 @@ function switchSegment(i) {
 }
 function renderReader() {
   const seg = lesson.segments[index];
+  markPosition(index + 1, seg);
   history.replaceState(
     null,
     '',
@@ -462,9 +559,20 @@ el('new-lesson').onclick = () => showSetup();
 el('dismiss-course').onclick = () => (setupLocation ? switchView('projects') : home());
 el('course-form').onsubmit = (e) => {
   e.preventDefault();
+  const source = el('course-source').value.trim();
+  const topic =
+    el('course-topic').value.trim() ||
+    Array.from(source.split(/\r?\n/u, 1)[0]).slice(0, 32).join('');
+  if (!topic) {
+    el('course-error').textContent = model
+      ? '先粘贴材料，或写下想学的主题。'
+      : '先粘贴一段要读的原文。';
+    el('course-source').focus();
+    return;
+  }
   create(
-    el('course-topic').value.trim(),
-    el('course-source').value.trim(),
+    topic,
+    source,
     e.submitter || el('course-form').querySelector('[type=submit]'),
     el('course-error'),
   );
@@ -502,7 +610,10 @@ el('file-resource').onclick = () => {
 function restoreRoute() {
   const hash = location.hash.slice(1);
   const params = new URLSearchParams(hash);
-  if (hash === 'documents' || params.has('document')) {
+  if (!hash) {
+    history.replaceState(history.state, '', location.pathname + location.search + '#chat');
+    switchView('chat');
+  } else if (hash === 'documents' || params.has('document')) {
     document.dispatchEvent(new Event('kanshan:open-documents'));
   } else if (params.has('agreement')) {
     switchView('study', '#' + hash);
@@ -522,6 +633,13 @@ function restoreRoute() {
     switchView(hash);
   } else home();
 }
-document.addEventListener('DOMContentLoaded', restoreRoute, { once: true });
+document.addEventListener(
+  'DOMContentLoaded',
+  () => {
+    restoreRoute();
+    document.body.classList.remove('restoring-chat');
+  },
+  { once: true },
+);
 window.addEventListener('hashchange', restoreRoute);
 refreshList();

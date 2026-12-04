@@ -55,6 +55,12 @@ function updateStudyDate() {
   }
 }
 updateStudyDate();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) updateStudyDate();
+});
+document.addEventListener('kanshan:view-changed', (event) => {
+  if (event.detail.view === 'chat') updateStudyDate();
+});
 function showGlance(stage, label, goal, detail, action, exercise, source) {
   for (const card of glanceCards) {
     card.dataset.stage = stage;
@@ -438,6 +444,7 @@ function showReceiptTarget(agreement) {
   const waiting = agreement === undefined;
   const unavailable = Boolean(id && (agreement?.id !== id || agreement.status === 'closed'));
   byId('study-thread').hidden = unavailable;
+  byId('study-archive').hidden = !agreement || unavailable;
   byId('study-receipt-status').hidden = !unavailable;
   if (!unavailable) return;
   const message = waiting ? '正在读取这次约定…' : '这次约定已结束或在当前工作区中找不到。';
@@ -447,6 +454,7 @@ function showReceiptTarget(agreement) {
 }
 
 function render(state, force = false) {
+  updateStudyDate();
   const agreement = state.agreement;
   lastStudyState = state;
   // Polling must still notice local midnight, a due time and changed receipt links
@@ -488,7 +496,6 @@ function render(state, force = false) {
     : telegram
       ? '后台在线时会向绑定的私聊发送邀请，你可以直接回复。'
       : '这次提醒只会留在网页里。';
-  updateStudyDate();
   renderGlance(agreement, state, channelName);
   createForm.hidden = active;
   byId('current').hidden = !active;

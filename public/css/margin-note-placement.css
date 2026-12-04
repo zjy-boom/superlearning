@@ -1,0 +1,202 @@
+/* Each side is reserved outside the transcript's scrollport. */
+#chat-view.margin-note-open[data-note-rails] {
+  --rail-gap: clamp(14px, 1.5cqi, 24px);
+  --left-space: 0px;
+  --right-space: 0px;
+  inline-size: min(calc(100% - 32px), calc(750px + var(--left-space) + var(--right-space)));
+  margin-inline: auto;
+  padding-inline: var(--left-space) var(--right-space);
+}
+#chat-view.margin-note-open:is([data-note-rails='left'], [data-note-rails='both']) {
+  --left-space: calc(var(--left-note-width) + var(--rail-gap));
+  --note-width: var(--left-note-width);
+}
+#chat-view.margin-note-open:is([data-note-rails='right'], [data-note-rails='both']) {
+  --right-space: calc(var(--right-note-width) + var(--rail-gap));
+  --note-width: var(--right-note-width);
+}
+
+#chat-view[data-note-rails] .margin-note:not(.has-multiple) {
+  max-block-size: calc(100% - 40px);
+  --note-y: clamp(0px, var(--margin-pinned-y, var(--source-y, 0px)), var(--margin-max-y, 100vh));
+}
+
+#chat-view[data-note-rails] .margin-note:not(.has-multiple)[data-note-side='left'] {
+  inset-inline: 0 auto;
+}
+
+#chat-view[data-note-rails]
+  .margin-note:not(.has-multiple)[data-note-side='left']
+  > [data-note-handle='width'] {
+  inset-inline: auto 0;
+}
+
+#chat-view[data-note-rails] .margin-note.has-multiple {
+  --note-y: 0px;
+  inset: 0;
+  width: 100%;
+  block-size: 100%;
+  max-block-size: none;
+  min-block-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+
+#chat-view[data-note-rails] .margin-note.has-multiple .margin-note-stack {
+  display: contents;
+}
+
+#chat-view[data-note-rails] .margin-note.has-multiple > .note-grip {
+  display: none;
+}
+
+.margin-note > [data-rail-scroll] {
+  display: none;
+}
+
+#chat-view[data-note-rails] .has-multiple > [data-rail-scroll]:not([hidden]) {
+  display: block;
+  position: absolute;
+  inset-inline-end: 0;
+  width: var(--right-note-width);
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #91a58e transparent;
+  pointer-events: auto;
+}
+#chat-view[data-note-rails] .has-multiple > [data-rail-scroll='left']:not([hidden]) {
+  inset-inline: 0 auto;
+  width: var(--left-note-width);
+}
+[data-rail-scroll] > div {
+  position: relative;
+}
+.margin-note-follow {
+  position: absolute;
+  z-index: 4;
+  bottom: 4px;
+  inset-inline-end: 2px;
+  border: 1px solid #d1ddce;
+  border-radius: 20px;
+  padding: 4px 11px;
+  background: #f1f5ed;
+  color: #365441;
+  font: inherit;
+  font-size: 12px;
+}
+.margin-note-follow[data-rail-follow='left'] {
+  inset-inline: 2px auto;
+}
+.margin-note-follow:focus-visible {
+  outline: 2px solid #52745a;
+}
+.margin-note-follow:hover {
+  background: #e6eee1;
+}
+
+#chat-view[data-note-rails] .has-multiple > [data-rail-scroll]:focus-visible {
+  outline: 1px solid #53765b;
+}
+
+#chat-view[data-note-rails] .margin-note.has-multiple .margin-note-card {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  transform: translateY(var(--card-anchor-y, 0px));
+  inline-size: 100%;
+  block-size: var(--card-height, 270px);
+  min-block-size: 0;
+  grid-template-columns: max-content minmax(0, 1fr) max-content max-content max-content;
+  gap: 5px 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--note-border);
+  border-radius: 12px;
+  background: #fffefa;
+  box-shadow: 0 3px 14px #2d38210c;
+  pointer-events: auto;
+}
+
+#chat-view[data-note-rails] .margin-note.has-multiple .margin-note-card[data-note-side='left'] {
+  inset-inline: 0 auto;
+}
+
+.margin-note-side {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  flex: none;
+  width: 29px;
+  height: 30px;
+  border: 0;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #586e5d;
+}
+
+.margin-note-side:hover {
+  background: #edf1e9;
+}
+
+.margin-note-side[hidden] {
+  display: none;
+}
+
+.margin-note.has-multiple .margin-note-side {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+#chat-view[data-note-rails] .margin-note.has-multiple .margin-note-compose {
+  grid-column: 4;
+}
+
+#chat-view[data-note-rails] .margin-note.has-multiple .margin-note-close {
+  grid-column: 5;
+}
+
+.note-grip[data-card-handle] {
+  display: none;
+}
+
+#chat-view[data-note-rails] .has-multiple .note-grip[data-card-handle] {
+  display: grid;
+}
+
+.note-grip[data-card-handle='bottom'] {
+  inset-inline: 30%;
+  inset-block-end: 0;
+  height: 9px;
+  cursor: ns-resize;
+}
+
+.note-grip[data-card-handle='bottom']::after {
+  inline-size: 24px;
+  block-size: 2px;
+}
+
+.note-grip[data-card-handle='width'] {
+  left: 0;
+  inset-block: 28%;
+  width: 9px;
+  cursor: ew-resize;
+}
+
+[data-note-side='left'] > .note-grip[data-card-handle='width'] {
+  left: auto;
+  right: 0;
+}
+
+.note-grip[data-card-handle='width']::after {
+  inline-size: 2px;
+  block-size: 24px;
+}

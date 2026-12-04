@@ -1,4 +1,5 @@
 import { makeResourceDraggable, makeResourceDropTarget } from './project-drag.js';
+import { renameButton, setupRenameDialog } from './resource-rename.js';
 
 const sidebar = document.getElementById('project-sidebar');
 const page = document.getElementById('projects-view');
@@ -33,19 +34,30 @@ function button(label, fn, className = '', title = '') {
   b.addEventListener('click', fn);
   return b;
 }
-function icon(type) {
+function icon(type, isOpen = false) {
   const n = el('span', 'proj-icon proj-i-' + type);
   n.setAttribute('aria-hidden', 'true');
-  if (type === 'tray') {
+  if (type === 'tray' || type === 'folder' || type === 'project') {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 20 20');
     svg.setAttribute('focusable', 'false');
     const outline = document.createElementNS(ns, 'path');
-    outline.setAttribute(
-      'd',
-      'M2 11.5 5.1 4.8a1 1 0 0 1 .9-.6h8a1 1 0 0 1 .9.6l3.1 6.7v3.3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z M2 11.5h4.7l1.4 2h3.8l1.4-2H18',
-    );
+    if (type === 'tray') {
+      outline.setAttribute(
+        'd',
+        isOpen
+          ? 'M6 8V3.5h8V8 M8.5 6h3 M4.5 8l-2 4v3.3c0 .7.6 1.2 1.2 1.2h12.6c.6 0 1.2-.5 1.2-1.2V12l-2-4 M2.5 12h4.2l1.4 2h3.8l1.4-2h4.2'
+          : 'M2.5 11.5 5.3 5h9.4l2.8 6.5v3.8c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2z M2.5 11.5h4.2l1.4 2h3.8l1.4-2h4.2',
+      );
+    } else {
+      outline.setAttribute(
+        'd',
+        isOpen
+          ? 'M2.3 14.8V5.4c0-.8.6-1.4 1.4-1.4h3.8l1.9 2H15c.8 0 1.4.6 1.4 1.4v.4 M2.6 15.2l2.2-5.4c.2-.5.7-.8 1.2-.8h11.3c.6 0 1 .6.8 1.1l-2.2 5.4c-.2.5-.7.8-1.2.8H3.9c-.8 0-1.3-.4-1.6-1.1'
+          : 'M2.5 5.4c0-.8.6-1.4 1.4-1.4h3.6l2 2h6.6c.8 0 1.4.6 1.4 1.4V15c0 .8-.6 1.4-1.4 1.4H3.9c-.8 0-1.4-.6-1.4-1.4z',
+      );
+    }
     svg.append(outline);
     n.append(svg);
   }
@@ -220,6 +232,21 @@ async function save(body) {
 function openItem(item) {
   dispatch('open-resource', { type: item.kind, id: item.id });
 }
+setupRenameDialog(async (body) => {
+  if (saving) throw new Error('正在保存上一项更改，请稍后再试。');
+  saving = true;
+  ++revision;
+  try {
+    const next = await request(body);
+    setData(next);
+    draw();
+    if (body.action === 'renameChat') dispatch('chat-renamed', { id: body.id, title: body.name });
+  } finally {
+    saving = false;
+    // A chat may have finished or a notebook may have changed during the save.
+    refresh();
+  }
+});
 function activeResource() {
   const params = new URLSearchParams(location.hash.slice(1));
   for (const kind of Object.keys(resourceNames)) {
@@ -241,7 +268,8 @@ function treeLeaf(item, tier, active) {
   if (active?.kind === item.kind && active.id === item.id)
     launch.setAttribute('aria-current', 'page');
   makeResourceDraggable(launch, item.kind, item.id);
-  row.append(el('span', 'proj-disclose-gap'), launch);
+  row.append(launch);
+  if (item.kind === 'chat') row.append(renameButton('chat', item.id, item.title));
   return row;
 }
 function dropInto(element, targetProject, targetFolder) {
@@ -264,26 +292,34 @@ function treeRow(record, tier, kind, active) {
   row.style.setProperty('--depth', Math.min(tier, 5));
   const children = data.folders.filter((f) => f.projectId === pid && f.parentId === fid);
   const items = data.items.filter((item) => item.projectId === pid && item.folderId === fid);
-  const openNow = expanded.has(record.id);
-  if (children.length || items.length) {
+  const hasChildren = children.length > 0 || items.length > 0;
+  const openNow = hasChildren && expanded.has(record.id);
+  const contents = el('div', 'proj-tree-children');
+  contents.id = 'proj-children-' + record.id;
+  if (hasChildren) {
     const expand = button(
-      openNow ? '⌄' : '›',
+      '',
       () => {
-        if (expanded.has(record.id)) expanded.delete(record.id);
+        if (openNow) expanded.delete(record.id);
         else expanded.add(record.id);
-        drawSidebar();
-        sidebar.querySelector('[data-expander="' + CSS.escape(record.id) + '"]')?.focus();
+        const next = treeRow(record, tier, kind, activeResource());
+        container.replaceWith(next);
+        next.querySelector('.proj-disclose').focus({ preventScroll: true });
       },
       'proj-disclose',
       (openNow ? '收起' : '展开') + ' ' + record.name,
     );
     expand.dataset.expander = record.id;
+    expand.title = expand.getAttribute('aria-label');
     expand.setAttribute('aria-expanded', String(openNow));
+    expand.setAttribute('aria-controls', contents.id);
+    expand.append(icon(kind, openNow));
     row.append(expand);
-  } else row.append(el('span', 'proj-disclose-gap'));
+  }
   const select = button('', () => open(pid, fid, isUnfiled), 'proj-tree-item');
   select.title = record.name;
-  select.append(icon(kind), el('span', 'proj-cut', record.name));
+  if (!hasChildren) select.append(icon(kind));
+  select.append(el('span', 'proj-cut', record.name));
   if (isUnfiled && loaded) {
     const count = el('small', 'proj-side-count', String(items.length));
     count.setAttribute('aria-hidden', 'true');
@@ -298,15 +334,21 @@ function treeRow(record, tier, kind, active) {
   )
     select.setAttribute('aria-current', 'page');
   row.append(select);
+  if (!isUnfiled) row.append(renameButton(kind, record.id, record.name));
   dropInto(row, pid, fid);
   container.append(row);
-  if (openNow) {
-    for (const f of children) container.append(treeRow(f, tier + 1, 'folder', active));
-    for (const item of items) container.append(treeLeaf(item, tier + 1, active));
+  if (hasChildren) {
+    contents.hidden = !openNow;
+    if (openNow) {
+      for (const f of children) contents.append(treeRow(f, tier + 1, 'folder', active));
+      for (const item of items) contents.append(treeLeaf(item, tier + 1, active));
+    }
+    container.append(contents);
   }
   return container;
 }
 function drawSidebar() {
+  const scrollTop = sidebar.querySelector('.proj-tree')?.scrollTop || 0;
   const header = el('div', 'proj-side-head');
   const title = button('项目', () => open(), 'proj-side-title', '查看全部项目');
   const add = button(
@@ -321,6 +363,7 @@ function drawSidebar() {
   for (const p of data.projects) tree.append(treeRow(p, 0, 'project', active));
   tree.append(treeRow({ id: unfiledKey, name: '未归档' }, 0, 'tray', active));
   sidebar.replaceChildren(header, tree);
+  tree.scrollTop = scrollTop;
 }
 
 const actionNames = {
@@ -489,6 +532,8 @@ function itemRow(record, kind) {
   row.append(launch);
   const label = resourceNames[kind] || (kind === 'folder' ? '文件夹' : '项目');
   row.append(el('small', 'proj-kind', label));
+  if (['chat', 'project', 'folder'].includes(kind))
+    row.append(renameButton(kind, record.id, title));
   if (resourceNames[kind])
     row.append(
       button('移动', () => edit('moveItem', record), 'proj-row-action', '移动「' + title + '」'),

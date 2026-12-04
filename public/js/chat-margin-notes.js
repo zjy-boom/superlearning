@@ -1,8 +1,10 @@
-import { renderMarkdown } from './chat-markdown.js';
+import { createMarginNoteCard, revealWithin } from './margin-note-cards.js';
 import { enableMarginNoteGeometry } from './margin-note-geometry.js';
+import { createMarginNotePlacement } from './margin-note-placement.js';
 
 const endpoint = '/api/companion/annotations';
 const keyFor = ({ messageIndex, start, end }) => [messageIndex, start, end].join(':');
+const sourceOrder = (a, b) => a.messageIndex - b.messageIndex || a.start - b.start || a.end - b.end;
 
 function button(label, className) {
   const item = document.createElement('button');
@@ -61,7 +63,7 @@ async function request(url, options = {}) {
 
 // Older WebKit has no custom highlights. Split only existing text nodes so
 // emphasis, link destinations and the canonical selection offsets survive.
-function paintFallback(body, notes, active) {
+function paintFallback(body, notes, cards) {
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -86,7 +88,10 @@ function paintFallback(body, notes, active) {
         if (touching.length) {
           const mark = document.createElement('mark');
           mark.className = 'margin-note-fallback';
-          mark.classList.toggle('is-active', touching.includes(active));
+          mark.classList.toggle(
+            'is-active',
+            touching.some((note) => cards.has(note)),
+          );
           mark.textContent = value;
           parts.append(mark);
         } else parts.append(value);
@@ -101,26 +106,10 @@ export function createChatMarginNotes() {
   const canvas = document.getElementById('chat-view');
   const transcript = document.getElementById('transcript');
   const panel = document.getElementById('chat-margin-note');
-  const geometry = enableMarginNoteGeometry(canvas, panel);
-  const history = panel.querySelector('.margin-note-history');
-  const input = document.getElementById('chat-margin-input');
-  const form = panel.querySelector('form');
-  const send = form.querySelector('button');
-  const status = panel.querySelector('[role=status]');
-  const heading = panel.querySelector('h2');
-  heading.tabIndex = -1;
-  const quote = panel.querySelector('blockquote');
-  const source = button('查看原句', 'margin-note-source');
-  source.hidden = true;
-  heading.after(source);
-  form.id = 'chat-margin-form';
-  const compose = button('提问', 'margin-note-compose');
-  compose.hidden = true;
-  compose.setAttribute('aria-controls', form.id);
-  form.before(compose);
-  const read = button('返回阅读', 'margin-note-read');
-  read.hidden = true;
-  form.insertBefore(read, send);
+  const geometry = enableMarginNoteGeometry(canvas, panel, align);
+  const stack = panel.querySelector('.margin-note-stack');
+  const template = document.getElementById('chat-margin-card-template');
+  const cards = new Map();
   const action = button('问这句', 'margin-note-action');
   const customHighlights = Boolean(window.CSS?.highlights && typeof Highlight === 'function');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -132,31 +121,23 @@ export function createChatMarginNotes() {
   document.body.append(action);
   const chats = new Map();
   let chatId = null;
-  let active = null;
-  let editing = false;
-  let compact = false;
-  let returnToLink = false;
+  let anchorNote = null;
   let candidate = null;
   let selectionRange = null;
   let selectionDirty = false;
   let ranges = new Map();
   let frame = 0;
   let panelMotion = null;
-  let displayedNote = null;
-  const displayedAnswers = new Map();
-  let scrollTurn = null;
   let actionSize = null;
   let actionMotion = null;
+  const placement = createMarginNotePlacement({ canvas, panel, transcript, requestAlign: align });
+  const rowSizes = new ResizeObserver(align);
+  const observedRows = new Set();
 
   const current = () => chats.get(chatId);
   const bodyFor = (index) =>
     transcript.querySelector('.chat-markdown[data-message-index="' + index + '"]');
   const linkFor = (note) => transcript.querySelector('[data-margin-key="' + keyFor(note) + '"]');
-
-  function showStatus(text) {
-    status.hidden = !text;
-    status.textContent = text;
-  }
 
   function setActionVisible(visible) {
     if (action.inert === !visible) return;
@@ -222,17 +203,8 @@ export function createChatMarginNotes() {
       }
       // Measure once per frame. Scrolling reuses the selected range and never
       // re-scans the Markdown before it to compute canonical offsets.
-      let noteY = null;
       let triggerPosition = null;
-      if (active && !panel.hidden) {
-        const top = ranges.get(active)?.getBoundingClientRect().top;
-        if (Number.isFinite(top)) {
-          const bounds = canvas.getBoundingClientRect();
-          noteY = Math.round(
-            Math.max(12, Math.min(top - bounds.top - 16, bounds.height - panel.offsetHeight - 12)),
-          );
-        }
-      }
+      if (cards.size || panel.hidden) placement.update(cards, ranges, anchorNote);
       if (candidate && selectionRange) {
         const viewport = transcript.getBoundingClientRect();
         const near = [...selectionRange.getClientRects()].find(
@@ -262,26 +234,24 @@ export function createChatMarginNotes() {
           triggerPosition = [Math.round(x), Math.round(y)];
         }
       }
-      if (noteY !== null) panel.style.setProperty('--margin-position-y', noteY + 'px');
       if (triggerPosition) {
         action.style.setProperty('--ask-x', triggerPosition[0] + 'px');
         action.style.setProperty('--ask-y', triggerPosition[1] + 'px');
         setActionVisible(true);
       } else setActionVisible(false);
-      if (scrollTurn?.isConnected) {
-        history.scrollTop = scrollTurn.offsetTop;
-      }
-      scrollTurn = null;
     });
   }
 
-  function revealAnchor(note) {
+  function revealAnchor(note, keepVisible = false) {
     const range = ranges.get(note) || rangeFor(bodyFor(note.messageIndex), note);
     if (!range) return;
     const target = range.getBoundingClientRect();
     const box = transcript.getBoundingClientRect();
-    if (target.top < box.top || target.top >= box.bottom - 24)
+    if (keepVisible && target.bottom > box.top && target.top < box.bottom) return;
+    if (target.top < box.top || target.top >= box.bottom - 24) {
       transcript.scrollTop += target.top - box.top - 24;
+      placement.update(cards, ranges, anchorNote);
+    }
     align();
   }
 
@@ -301,15 +271,18 @@ export function createChatMarginNotes() {
             note.messageIndex === Number(body.dataset.messageIndex) &&
             body.textContent.slice(note.start, note.end) === note.quote,
         );
-        if (matching.length) paintFallback(body, matching, active);
+        if (matching.length) paintFallback(body, matching, cards);
       }
     }
-    for (const note of records.sort((a, b) => a.start - b.start || a.end - b.end)) {
+    records.sort(sourceOrder);
+    let number = 0;
+    for (const note of records) {
       const body = bodyFor(note.messageIndex);
       const range = rangeFor(body, note);
       if (!range) continue;
       ranges.set(note, range);
-      if (!note.id && !note.draft && !note.pending && !note.error) continue;
+      const card = cards.get(note);
+      if (!card && !note.id && !note.draft && !note.pending && !note.error) continue;
       let group = links.get(body);
       if (!group) {
         group = document.createElement('div');
@@ -318,22 +291,23 @@ export function createChatMarginNotes() {
         body.after(group);
         links.set(body, group);
       }
-      const label = '旁批 ' + (group.childElementCount + 1);
+      const label = '旁批 ' + ++number;
       const link = button(label, 'margin-note-link');
       link.dataset.marginKey = keyFor(note);
       link.title = note.quote;
       link.setAttribute('aria-label', label + '：' + note.quote.slice(0, 64));
-      link.setAttribute('aria-controls', panel.id);
-      link.setAttribute('aria-expanded', String(active === note));
+      card?.setLabel(label);
+      link.setAttribute('aria-controls', card?.element.id || panel.id);
+      link.setAttribute('aria-expanded', String(!!card));
       link.onclick = () => toggle(note, true);
       group.append(link);
     }
     if (customHighlights) {
-      const saved = [...ranges].filter(([note]) => note !== active).map(([, range]) => range);
+      const saved = [...ranges].filter(([note]) => !cards.has(note)).map(([, range]) => range);
       CSS.highlights.set('kanshan-margin', new Highlight(...saved));
       CSS.highlights.set(
         'kanshan-margin-active',
-        new Highlight(...(ranges.has(active) ? [ranges.get(active)] : [])),
+        new Highlight(...[...ranges].filter(([note]) => cards.has(note)).map(([, range]) => range)),
       );
     }
     if (current()?.loadError) {
@@ -341,93 +315,31 @@ export function createChatMarginNotes() {
       retry.onclick = () => load(chatId);
       transcript.append(retry);
     }
+    // An earlier turn expanding (for example its reasoning or tool details)
+    // can move a later passage without changing the scrollport's own dimensions.
+    const rows = cards.size ? new Set(transcript.children) : new Set();
+    for (const row of observedRows) {
+      if (rows.has(row)) continue;
+      rowSizes.unobserve(row);
+      observedRows.delete(row);
+    }
+    for (const row of rows) {
+      if (observedRows.has(row)) continue;
+      rowSizes.observe(row);
+      observedRows.add(row);
+    }
     align();
   }
 
-  function syncComposer() {
-    if (!active) return;
-    source.hidden = quote.scrollHeight <= quote.clientHeight + 1;
-    const small =
-      getComputedStyle(panel).getPropertyValue('--margin-compact').trim() === '1' ||
-      window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-    if (small !== compact) {
-      compact = small;
-      editing = false;
-      if (compact && form.contains(document.activeElement)) heading.focus({ preventScroll: true });
-    }
-    form.hidden = compact && !editing;
-    read.hidden = !compact || !editing;
-    compose.hidden = !compact || editing || !!active.pending || active.turns.length >= 20;
-    compose.setAttribute('aria-expanded', String(!form.hidden));
-    const label = active.error
-      ? '编辑并重试'
-      : active.draft
-        ? '继续写问题'
-        : active.turns.length
-          ? '追问'
-          : '提问';
-    if (compose.textContent !== label) compose.textContent = label;
-  }
-
-  function returnToReading() {
-    editing = false;
-    // Put focus on a non-editable element before hiding the composer. This also
-    // dismisses an already-open software keyboard without moving the transcript.
-    heading.focus({ preventScroll: true });
-    syncComposer();
-  }
-
-  function renderPanel() {
-    if (!active) return;
-    const note = active;
-    const switched = displayedNote !== note;
-    if (switched) {
-      displayedNote = note;
-      displayedAnswers.clear();
-      history.replaceChildren();
-      quote.textContent = note.quote;
-    }
-    const turns = note.pending ? [...note.turns, { question: note.pending }] : note.turns;
-    panel.classList.toggle('has-turns', turns.length > 0);
-    panel.classList.toggle('awaiting-answer', !!note.pending);
-    for (let i = 0; i < turns.length; i++) {
-      const { question, answer } = turns[i];
-      let turn = history.children[i];
-      if (!turn) {
-        turn = document.createElement('div');
-        turn.className = 'margin-note-turn';
-        const q = document.createElement('p');
-        q.className = 'margin-note-question';
-        q.textContent = question;
-        const content = document.createElement('div');
-        turn.append(q, content);
-        history.append(turn);
-        scrollTurn = turn;
-      }
-      if (displayedAnswers.has(i) && displayedAnswers.get(i) === answer) continue;
-      displayedAnswers.set(i, answer);
-      const content = turn.lastElementChild;
-      if (answer) {
-        content.className = 'margin-note-answer chat-markdown';
-        content.removeAttribute('aria-hidden');
-        content.replaceChildren(renderMarkdown(answer));
-      } else {
-        content.className = 'margin-note-skeleton';
-        content.setAttribute('aria-hidden', 'true');
-      }
-    }
-    while (history.children.length > turns.length) {
-      displayedAnswers.delete(history.children.length - 1);
-      history.lastElementChild.remove();
-    }
-    const full = note.turns.length >= 20;
-    input.value = note.pending ? '' : note.draft;
-    input.readOnly = !!note.pending || full;
-    input.placeholder = note.turns.length ? '接着问这一句…' : '这一句，哪里没懂？';
-    send.disabled = !!note.pending || full || !note.draft.trim();
-    send.textContent = note.error ? '重试' : note.turns.length ? '追问' : '提问';
-    showStatus(note.pending ? '助教正在回答…' : full ? '这条旁批已达到 20 轮。' : note.error);
-    syncComposer();
+  function layoutCards() {
+    if (!cards.size) return;
+    const compact = getComputedStyle(panel).getPropertyValue('--margin-compact').trim() === '1';
+    panel.classList.toggle('has-multiple', cards.size > 1);
+    panel.classList.toggle(
+      'has-turns',
+      [...cards.keys()].some((note) => note.pending || note.turns.length),
+    );
+    for (const card of cards.values()) card.layout(compact, cards.size > 1);
     align();
   }
 
@@ -487,78 +399,101 @@ export function createChatMarginNotes() {
   }
 
   function toggle(note, fromLink = false) {
-    if (active && keyFor(note) === keyFor(active)) {
-      returnToLink = fromLink;
-      close(true);
-    } else open(note, fromLink);
+    if (cards.has(note)) close(note, fromLink);
+    else open(note, fromLink);
   }
 
-  function open(note, reveal = false, wantsToWrite = false) {
+  function open(anchor, fromLink = false, wantsToWrite = false) {
     if (!chatId || canvas.hidden) return;
     const notes = current().notes;
-    const existing = notes.get(keyFor(note));
-    if (!existing) notes.set(keyFor(note), { ...note, turns: [], draft: '' });
-    const wasActive = !!active;
-    if (
-      active &&
-      active !== existing &&
-      !active.id &&
-      !active.draft &&
-      !active.pending &&
-      !active.error
-    )
-      notes.delete(keyFor(active));
-    active = notes.get(keyFor(note));
+    const key = keyFor(anchor);
+    if (!notes.has(key)) notes.set(key, { ...anchor, turns: [], draft: '' });
+    const note = notes.get(key);
+    const wasEmpty = !cards.size;
+    let card = cards.get(note);
+    if (!card) {
+      const threadId = chatId;
+      card = createMarginNoteCard(template, note, key, {
+        close: (revealSource) => close(note, fromLink && !revealSource, revealSource),
+        submit: (question) => submit(threadId, note, question),
+      });
+      if (wasEmpty) {
+        // A quick reopen can interrupt the last card's exit in either rail.
+        panel.querySelectorAll('.margin-note-card').forEach((previous) => previous.remove());
+      }
+      stack.append(card.element);
+      cards.set(note, card);
+    }
+    anchorNote = note;
     geometry.followAnchor();
-    editing = false;
-    returnToLink = reveal;
     hideAction();
     window.getSelection()?.removeAllRanges();
     panel.hidden = false;
     panel.inert = false;
     setReadingLayout(true);
     drawMarks();
-    renderPanel();
-    if (reveal) revealAnchor(active);
-    if (!wasActive) animatePanel(true);
-    if (wantsToWrite && !compact && !input.readOnly) input.focus({ preventScroll: true });
-    else heading.focus({ preventScroll: true });
+    layoutCards();
+    card.render();
+    placement.update(cards, ranges, anchorNote);
+    revealAnchor(note, !fromLink);
+    if (wasEmpty) animatePanel(true);
+    card.focus(wantsToWrite);
+    if (canvas.classList.contains('compact-margin-layout')) revealWithin(stack, card.element);
+    card.revealEditor();
   }
 
-  function close(focus, animate = true, revealSource = false) {
-    const previous = active;
-    const finish = () => {
-      panel.hidden = true;
-      panel.inert = false;
-      setReadingLayout(false);
-      if (revealSource && previous) revealAnchor(previous);
-    };
-    if (!previous) {
-      if (!animate && !panel.hidden) {
-        panelMotion?.cancel();
-        panelMotion = null;
-        finish();
-      }
-      return;
+  function discardEmpty(note) {
+    if (!note.id && !note.draft && !note.pending && !note.error)
+      current()?.notes.delete(keyFor(note));
+  }
+
+  function close(note, focusLink, revealSource = false) {
+    const card = cards.get(note);
+    if (!card) return;
+    cards.delete(note);
+    discardEmpty(note);
+    if (anchorNote === note) anchorNote = [...cards.keys()].at(-1) || null;
+    if (cards.size) {
+      card.element.remove();
+      layoutCards();
+    } else {
+      panel.inert = true;
+      animatePanel(false, () => {
+        card.element.remove();
+        stack.replaceChildren();
+        panel.hidden = true;
+        panel.inert = false;
+        setReadingLayout(false);
+        placement.update(cards, ranges, anchorNote);
+        if (revealSource) revealAnchor(note);
+      });
     }
-    active = null;
-    panel.inert = true;
-    if (animate) animatePanel(false, finish);
-    else {
-      panelMotion?.cancel();
-      panelMotion = null;
-      finish();
-    }
-    if (!previous.id && !previous.draft && !previous.pending && !previous.error)
-      current()?.notes.delete(keyFor(previous));
     drawMarks();
-    if (focus) {
-      const target = (returnToLink && linkFor(previous)) || bodyFor(previous.messageIndex);
-      if (target) {
-        if (!target.hasAttribute('tabindex') && target.tagName !== 'BUTTON') target.tabIndex = -1;
-        target.focus({ preventScroll: true });
-      }
+    const target = (focusLink && linkFor(note)) || bodyFor(note.messageIndex);
+    if (target) {
+      if (!target.hasAttribute('tabindex') && target.tagName !== 'BUTTON') target.tabIndex = -1;
+      target.focus({ preventScroll: true });
     }
+    if (revealSource && cards.size) revealAnchor(note);
+  }
+
+  function closeAll() {
+    panelMotion?.cancel();
+    panelMotion = null;
+    for (const [note, card] of cards) {
+      discardEmpty(note);
+      card.element.remove();
+    }
+    cards.clear();
+    anchorNote = null;
+    stack.replaceChildren();
+    panel.inert = false;
+    panel.hidden = true;
+    panel.classList.remove('has-multiple', 'has-turns');
+    setReadingLayout(false);
+    rowSizes.disconnect();
+    observedRows.clear();
+    placement.update(cards, ranges, anchorNote);
   }
 
   async function load(id) {
@@ -580,14 +515,15 @@ export function createChatMarginNotes() {
       state.loading = false;
       if (chatId === id) {
         drawMarks();
-        if (active) renderPanel();
+        for (const card of cards.values()) card.render();
+        layoutCards();
       }
     }
   }
 
   function showThread(id) {
     if (id !== chatId) {
-      close(false, false);
+      closeAll();
       hideAction();
       chatId = id;
       if (id) {
@@ -599,6 +535,56 @@ export function createChatMarginNotes() {
   }
 
   action.addEventListener('pointerdown', (event) => event.preventDefault());
+  // WebKit can keep a text selection active through touchend and omit its
+  // synthetic click. Complete a tap on the selection button in that event.
+  let touchPress = null;
+  action.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches[0];
+      touchPress =
+        event.touches.length === 1 && candidate && !action.disabled
+          ? { id: touch.identifier, x: touch.clientX, y: touch.clientY, anchor: candidate }
+          : null;
+    },
+    { passive: true },
+  );
+  function stayedOnAction(touch) {
+    return (
+      touchPress &&
+      touch &&
+      touch.identifier === touchPress.id &&
+      Math.hypot(touch.clientX - touchPress.x, touch.clientY - touchPress.y) <= 12
+    );
+  }
+  action.addEventListener(
+    'touchmove',
+    (event) => {
+      if (event.touches.length !== 1 || !stayedOnAction(event.touches[0])) touchPress = null;
+    },
+    { passive: true },
+  );
+  action.addEventListener('touchcancel', () => {
+    touchPress = null;
+  });
+  action.addEventListener(
+    'touchend',
+    (event) => {
+      if (event.cancelable) event.preventDefault();
+      const touch = event.changedTouches[0];
+      const anchor = !event.touches.length && stayedOnAction(touch) ? touchPress.anchor : null;
+      touchPress = null;
+      if (
+        anchor &&
+        !action.disabled &&
+        !action.inert &&
+        action.contains(document.elementFromPoint(touch.clientX, touch.clientY))
+      ) {
+        open(anchor, false, true);
+      }
+    },
+    { passive: false },
+  );
   action.onclick = () => {
     if (candidate && !action.disabled) open(candidate, false, true);
   };
@@ -623,25 +609,18 @@ export function createChatMarginNotes() {
             event.clientY <= r.bottom,
         ),
     );
-    const currentHit = hits.find(([note]) => note === active);
     hits.sort(([a], [b]) => a.quote.length - b.quote.length);
-    if (hits.length) toggle((currentHit || hits[0])[0]);
+    if (hits.length) toggle(hits[0][0]);
   });
-  panel.querySelector('.margin-note-close').onclick = () => close(true);
-  source.onclick = () => {
-    returnToLink = false;
-    close(true, true, true);
-  };
   document.addEventListener('keydown', (event) => {
     if (canvas.hidden || event.isComposing) return;
     if (event.key === 'Escape' && !action.inert) {
       event.preventDefault();
       hideAction();
       window.getSelection()?.removeAllRanges();
-    } else if (event.key === 'Escape' && active && panel.contains(event.target)) {
+    } else if (event.key === 'Escape' && anchorNote && panel.contains(event.target)) {
       event.preventDefault();
-      if (compact && editing) returnToReading();
-      else close(true);
+      close(anchorNote, false);
     } else if (
       !action.inert &&
       !action.disabled &&
@@ -663,31 +642,7 @@ export function createChatMarginNotes() {
       action.focus({ preventScroll: true });
     }
   });
-  compose.onclick = () => {
-    if (!active || active.pending || active.turns.length >= 20) return;
-    editing = true;
-    syncComposer();
-    // Keep this inside the user's click so iOS can open its software keyboard.
-    input.focus({ preventScroll: true });
-  };
-  read.onclick = returnToReading;
-  input.addEventListener('input', () => {
-    if (!active) return;
-    active.draft = input.value;
-    send.disabled = !input.value.trim() || !!active.pending;
-  });
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-      event.preventDefault();
-      form.requestSubmit();
-    }
-  });
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    const note = active;
-    const id = chatId;
-    const question = input.value.trim();
-    if (!note || !id || note.pending || !question || note.turns.length >= 20) return;
+  async function submit(id, note, question) {
     if (note.retry?.question !== question)
       note.retry = { question, requestId: crypto.randomUUID() };
     const payload = note.id
@@ -700,8 +655,8 @@ export function createChatMarginNotes() {
         };
     note.pending = question;
     note.error = '';
-    if (compact) returnToReading();
-    renderPanel();
+    cards.get(note)?.render();
+    layoutCards();
     if (!linkFor(note)) drawMarks();
     try {
       const saved = await request(endpoint, {
@@ -716,9 +671,10 @@ export function createChatMarginNotes() {
       note.error = error instanceof TypeError ? '连接中断，问题已保留，可以重试。' : error.message;
     } finally {
       note.pending = '';
-      if (active === note) renderPanel();
+      cards.get(note)?.render();
+      layoutCards();
     }
-  };
+  }
   transcript.addEventListener('scroll', align, { passive: true });
   window.addEventListener('resize', align);
   window.visualViewport?.addEventListener('resize', align);
@@ -730,7 +686,8 @@ export function createChatMarginNotes() {
     }
   });
   const observer = new ResizeObserver(() => {
-    syncComposer();
+    layoutCards();
+    for (const card of cards.values()) card.revealEditor();
     align();
   });
   observer.observe(canvas);
@@ -738,7 +695,7 @@ export function createChatMarginNotes() {
   document.addEventListener('kanshan:view-changed', ({ detail }) => {
     if (detail.view !== 'chat') {
       hideAction();
-      close(false, false);
+      closeAll();
     }
   });
   return { showThread };

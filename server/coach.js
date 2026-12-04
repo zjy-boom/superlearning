@@ -73,6 +73,11 @@ export function localReply({ input, goal, history, lastNote }) {
 export function modelConfigured(env = process.env) {
   return Boolean(env.MODEL_BASE_URL && env.MODEL_NAME && env.MODEL_API_KEY);
 }
+export function outputLimit(env, tokens) {
+  return /^https:\/\/api\.openai\.com(?:\/|$)/i.test(env.MODEL_BASE_URL)
+    ? { max_completion_tokens: tokens }
+    : { max_tokens: tokens };
+}
 
 export async function reply(context, env = process.env) {
   if (!modelConfigured(env)) return { ...localReply(context), mode: 'local' };
@@ -83,7 +88,7 @@ export async function reply(context, env = process.env) {
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.MODEL_API_KEY },
       body: JSON.stringify({
         model: env.MODEL_NAME,
-        max_tokens: 400,
+        ...outputLimit(env, 400),
         messages: [
           {
             role: 'system',
