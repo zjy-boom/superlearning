@@ -2,6 +2,7 @@ import { switchView } from './workspace.js';
 import { revealPanel } from './panel-motion.js';
 import { selectedSkillId, clearSkill, appendSkillTrace } from './skill-library.js';
 import { makeResourceDraggable } from './project-drag.js';
+import { renameButton } from './resource-rename.js';
 import { appendToolsAndSources, documentHash, uploadCourseFile } from './course-documents.js';
 import { pendingReply, phaseLabel, sendChat, thinkingDetails } from './chat-feedback.js';
 import { renderMarkdown } from './chat-markdown.js';
@@ -400,19 +401,31 @@ function syncRows(container, rows) {
 
 function drawThreads() {
   const list = el('threads');
-  const buttons = new Map([...list.children].map((button) => [button.dataset.key, button]));
+  const existing = new Map([...list.children].map((row) => [row.dataset.key, row]));
   const rows = [];
   function entry(key, title, current, onClick) {
-    let button = buttons.get(key);
-    if (!button) {
-      button = document.createElement('button');
+    let row = existing.get(key);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'recent-chat-row';
+      row.dataset.key = key;
+      const button = document.createElement('button');
       button.dataset.key = key;
       button.onclick = onClick;
+      row.append(button);
       if (key.startsWith('chat:')) makeResourceDraggable(button, 'chat', key.slice(5));
     }
-    if (button.textContent !== title) button.textContent = title;
+    const button = row.firstElementChild;
+    if (button.title !== title || !button.textContent) {
+      button.textContent = button.title = title;
+      if (key.startsWith('chat:')) {
+        const edit = renameButton('chat', key.slice(5), title);
+        if (button.nextElementSibling) button.nextElementSibling.replaceWith(edit);
+        else row.append(edit);
+      }
+    }
     button.classList.toggle('selected', current);
-    rows.push(button);
+    rows.push(row);
   }
   for (const turn of pendingTurns.values()) {
     if (!turn.body || turn.body.id) continue;
@@ -436,6 +449,15 @@ function drawThreads() {
     entry('chat:' + t.id, t.title, t.id === selected, () => selectThread(t.id));
   syncRows(list, rows);
 }
+
+document.addEventListener('kanshan:chat-renamed', ({ detail: { id, title } }) => {
+  const thread = threads.find((item) => item.id === id);
+  if (thread) thread.title = title;
+  const pending = pendingTurns.get(id);
+  if (pending) pending.renamedTitle = title;
+  titlesDuringLoad?.set(id, title);
+  drawThreads();
+});
 
 let renderedThread = null;
 let renderedMessages = [];
@@ -593,15 +615,21 @@ async function api() {
   if (!r.ok) throw new Error(data.error || '未能连接');
   return data;
 }
+let titlesDuringLoad;
 function loadThreads() {
   if (loadingThreads) return loadingThreads;
   const before = new Map(threads.map((thread) => [thread.id, thread]));
+  titlesDuringLoad = new Map();
   loadingThreads = api()
     .then((data) => {
       // Keep replies that finished while this snapshot was in flight.
       const changed = threads.filter((thread) => before.get(thread.id) !== thread);
       const changedIds = new Set(changed.map((thread) => thread.id));
-      threads = [...changed, ...data.threads.filter((thread) => !changedIds.has(thread.id))];
+      const fetched = data.threads.filter((thread) => !changedIds.has(thread.id));
+      for (const thread of fetched) {
+        if (titlesDuringLoad.has(thread.id)) thread.title = titlesDuringLoad.get(thread.id);
+      }
+      threads = [...changed, ...fetched];
       thinkingToggle.hidden = data.deepThinkingAvailable !== true;
       const mode = data.model ? '模型已配置' : '本地工具模式';
       el('model-status').textContent = mode;
@@ -609,6 +637,7 @@ function loadThreads() {
     })
     .finally(() => {
       loadingThreads = null;
+      titlesDuringLoad = null;
     });
   return loadingThreads;
 }
@@ -650,6 +679,7 @@ el('ask-form').onsubmit = (e) => {
 };
 function finishTurn(turn, t) {
   pendingTurns.delete(turn.key);
+  if (turn.renamedTitle) t = { ...t, title: turn.renamedTitle };
   threads = [t, ...threads.filter((existing) => existing.id !== t.id)];
   if (t.messages.at(-1)?.reminderReceipt)
     document.dispatchEvent(new Event('kanshan:agreement-saved'));

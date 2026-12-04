@@ -31,6 +31,29 @@ async function folder(host, projectId, name, parentId = null) {
   ).id;
 }
 
+test('renaming a saved chat preserves history, filing and the title on the next turn', async (t) => {
+  const f = await fixture(t);
+  let host = await f.open();
+  const projectId = await project(host, '实习准备');
+  const folderId = await folder(host, projectId, '第一章');
+  const chat = await host.chat({ text: '整理成清单：练习', location: { projectId, folderId } });
+  const rename = { action: 'renameChat', id: chat.id, name: '  面试练习  ' };
+  const other = await f.open('other');
+  await assert.rejects(other.changeProjects(rename), { status: 404 });
+  for (const name of ['  ', '甲\n乙', '甲'.repeat(81)]) {
+    await assert.rejects(host.changeProjects({ ...rename, name }), { status: 400 });
+  }
+  const next = await host.changeProjects(rename);
+  assert.deepEqual(next.items[0], { ...next.items[0], title: '面试练习', projectId, folderId });
+  assert.deepEqual(host.chats()[0], { ...chat, title: '面试练习' });
+  await host.stop();
+  host = await f.open();
+  assert.equal(host.chats()[0].title, '面试练习');
+  const reply = await host.chat({ id: chat.id, text: '统计字数：面试' });
+  assert.equal(reply.title, '面试练习');
+  assert.deepEqual(reply.messages.slice(0, chat.messages.length), chat.messages);
+});
+
 test('nested folder moves, lifts and project removal preserve course/chat history', async (t) => {
   const f = await fixture(t);
   let host = await f.open();

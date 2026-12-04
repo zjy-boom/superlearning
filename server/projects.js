@@ -100,6 +100,11 @@ export function editProjects(state, data) {
       project.name = name;
       return;
     }
+    case 'renameChat': {
+      const chat = find(state.chats || [], data.id, '对话');
+      chat.title = nameFor(data.name);
+      return;
+    }
     case 'deleteProject': {
       const project = find(tree.projects, data.projectId, '项目');
       const containers = new Set([

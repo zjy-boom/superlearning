@@ -68,6 +68,18 @@
       <nav id="threads" aria-label="最近对话"></nav>
       <div class="side-bottom"><i></i>个人工作区</div>
     </aside>
+    <dialog id="rename-dialog" aria-labelledby="rename-heading">
+      <form id="rename-form">
+        <h2 id="rename-heading">重命名</h2>
+        <label for="rename-name">新名称</label>
+        <input id="rename-name" type="text" maxlength="80" required autocomplete="off" />
+        <p id="rename-error" role="alert" hidden></p>
+        <div class="rename-actions">
+          <button type="button" id="rename-cancel">取消</button>
+          <button type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
     <main class="chat-space">
       <header class="agent-bar">
         <button

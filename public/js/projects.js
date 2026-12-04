@@ -1,4 +1,5 @@
 import { makeResourceDraggable, makeResourceDropTarget } from './project-drag.js';
+import { renameButton, setupRenameDialog } from './resource-rename.js';
 
 const sidebar = document.getElementById('project-sidebar');
 const page = document.getElementById('projects-view');
@@ -231,6 +232,21 @@ async function save(body) {
 function openItem(item) {
   dispatch('open-resource', { type: item.kind, id: item.id });
 }
+setupRenameDialog(async (body) => {
+  if (saving) throw new Error('正在保存上一项更改，请稍后再试。');
+  saving = true;
+  ++revision;
+  try {
+    const next = await request(body);
+    setData(next);
+    draw();
+    if (body.action === 'renameChat') dispatch('chat-renamed', { id: body.id, title: body.name });
+  } finally {
+    saving = false;
+    // A chat may have finished or a notebook may have changed during the save.
+    refresh();
+  }
+});
 function activeResource() {
   const params = new URLSearchParams(location.hash.slice(1));
   for (const kind of Object.keys(resourceNames)) {
@@ -253,6 +269,7 @@ function treeLeaf(item, tier, active) {
     launch.setAttribute('aria-current', 'page');
   makeResourceDraggable(launch, item.kind, item.id);
   row.append(launch);
+  if (item.kind === 'chat') row.append(renameButton('chat', item.id, item.title));
   return row;
 }
 function dropInto(element, targetProject, targetFolder) {
@@ -317,6 +334,7 @@ function treeRow(record, tier, kind, active) {
   )
     select.setAttribute('aria-current', 'page');
   row.append(select);
+  if (!isUnfiled) row.append(renameButton(kind, record.id, record.name));
   dropInto(row, pid, fid);
   container.append(row);
   if (hasChildren) {
@@ -330,6 +348,7 @@ function treeRow(record, tier, kind, active) {
   return container;
 }
 function drawSidebar() {
+  const scrollTop = sidebar.querySelector('.proj-tree')?.scrollTop || 0;
   const header = el('div', 'proj-side-head');
   const title = button('项目', () => open(), 'proj-side-title', '查看全部项目');
   const add = button(
@@ -344,6 +363,7 @@ function drawSidebar() {
   for (const p of data.projects) tree.append(treeRow(p, 0, 'project', active));
   tree.append(treeRow({ id: unfiledKey, name: '未归档' }, 0, 'tray', active));
   sidebar.replaceChildren(header, tree);
+  tree.scrollTop = scrollTop;
 }
 
 const actionNames = {
@@ -512,6 +532,8 @@ function itemRow(record, kind) {
   row.append(launch);
   const label = resourceNames[kind] || (kind === 'folder' ? '文件夹' : '项目');
   row.append(el('small', 'proj-kind', label));
+  if (['chat', 'project', 'folder'].includes(kind))
+    row.append(renameButton(kind, record.id, title));
   if (resourceNames[kind])
     row.append(
       button('移动', () => edit('moveItem', record), 'proj-row-action', '移动「' + title + '」'),

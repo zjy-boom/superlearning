@@ -218,7 +218,14 @@
   max-height: 26vh;
   min-height: 0;
 }
-.agent-sidebar #threads > button {
+.recent-chat-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.agent-sidebar .recent-chat-row > [data-key] {
+  flex: 1;
+  min-width: 0;
   min-block-size: 32px;
   padding-block: 5px;
   line-height: 1.5;

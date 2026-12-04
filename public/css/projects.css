@@ -373,6 +373,88 @@
 .proj-form-actions {
   margin-top: 1px;
 }
+.proj-tree .rename-trigger,
+#threads .rename-trigger,
+.proj-page .rename-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  padding: 0;
+  color: #586b60;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.proj-tree-row, .recent-chat-row, .proj-row):not(:hover):not(:focus-within)
+    > .rename-trigger {
+    opacity: 0;
+  }
+}
+@media (pointer: coarse) {
+  .proj-tree .rename-trigger,
+  #threads .rename-trigger,
+  .proj-page .rename-trigger {
+    flex-basis: 44px;
+    height: 44px;
+  }
+}
+#rename-dialog {
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 32px));
+  margin: auto;
+  padding: 24px;
+  color: #202a24;
+  background: #fffefa;
+  border: 1px solid #dce2d9;
+  border-radius: 16px;
+}
+#rename-dialog::backdrop {
+  background: rgb(25 40 32 / 24%);
+}
+#rename-heading {
+  margin: 0 0 18px;
+  font-size: 20px;
+}
+#rename-form label {
+  display: block;
+  margin-bottom: 6px;
+  color: #58665d;
+  font-size: 13px;
+}
+#rename-name {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #a6b5a9;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 16px;
+}
+#rename-error {
+  margin: 8px 0 0;
+  color: #903e37;
+  font-size: 13px;
+}
+.rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.rename-actions button {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  color: #425748;
+  background: transparent;
+  font: inherit;
+}
+.rename-actions button[type='submit'] {
+  color: white;
+  background: #233d32;
+}
 @media (max-width: 720px) {
   .proj-page {
     padding: 18px 14px 32px;
