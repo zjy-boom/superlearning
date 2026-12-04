@@ -598,53 +598,7 @@
                   <button class="plain" type="submit">发送</button>
                 </div>
               </form>
-              <details id="messages-history" hidden>
-                <summary>往来便签</summary>
-                <div id="messages" class="messages" aria-label="往来便签" tabindex="0"></div>
-              </details>
             </section>
-            <div class="study-archive">
-              <details class="support" id="draft-panel" hidden>
-                <summary>
-                  <span id="draft-title">学习草稿</span><time id="draft-time" class="muted"></time>
-                </summary>
-                <div class="sheet">
-                  <h3 id="draft-name" hidden></h3>
-                  <p id="draft-body">看山备好的材料会留在这里。</p>
-                </div>
-                <form id="writing" hidden>
-                  <label for="writing-text">写下我的第一笔</label>
-                  <textarea
-                    id="writing-text"
-                    maxlength="2000"
-                    rows="3"
-                    required
-                    placeholder="写下自己的第一步，可以回来接着写。"
-                  ></textarea>
-                  <p class="muted writing-help">在纸上写也可以，给同桌回一句进展就好。</p>
-                  <div id="writing-conflict" class="conflict" hidden>
-                    <p role="status">有一份新版本。你的输入仍在框中，可以对照后合并。</p>
-                    <p id="writing-latest"></p>
-                    <div class="actions">
-                      <button class="soft" id="writing-merge" type="button">
-                        保留输入，继续合并
-                      </button>
-                      <button class="plain" id="writing-load" type="button">
-                        用最新内容替换输入
-                      </button>
-                    </div>
-                  </div>
-                  <div class="actions">
-                    <button class="plain" id="writing-save" type="submit">保存我的内容</button
-                    ><span id="writing-status" class="muted" role="status"></span>
-                  </div>
-                </form>
-              </details>
-              <details class="support" id="journal-panel" hidden>
-                <summary id="journal-title">同桌的工作记录</summary>
-                <ol id="events" class="events"></ol>
-              </details>
-            </div>
           </div>
         </div>
         <dialog
@@ -749,6 +703,52 @@
                 >
               </div>
             </section>
+            <div class="study-archive" id="study-archive" role="group" aria-label="约定记录" hidden>
+              <details class="support" id="messages-history" hidden>
+                <summary>往来便签</summary>
+                <div id="messages" class="messages" aria-label="往来便签" tabindex="0"></div>
+              </details>
+              <details class="support" id="draft-panel" hidden>
+                <summary>
+                  <span id="draft-title">学习草稿</span><time id="draft-time" class="muted"></time>
+                </summary>
+                <div class="sheet">
+                  <h3 id="draft-name" hidden></h3>
+                  <p id="draft-body">看山备好的材料会留在这里。</p>
+                </div>
+                <form id="writing" hidden>
+                  <label for="writing-text">写下我的第一笔</label>
+                  <textarea
+                    id="writing-text"
+                    maxlength="2000"
+                    rows="3"
+                    required
+                    placeholder="写下自己的第一步，可以回来接着写。"
+                  ></textarea>
+                  <p class="muted writing-help">在纸上写也可以，给同桌回一句进展就好。</p>
+                  <div id="writing-conflict" class="conflict" hidden>
+                    <p role="status">有一份新版本。你的输入仍在框中，可以对照后合并。</p>
+                    <p id="writing-latest"></p>
+                    <div class="actions">
+                      <button class="soft" id="writing-merge" type="button">
+                        保留输入，继续合并
+                      </button>
+                      <button class="plain" id="writing-load" type="button">
+                        用最新内容替换输入
+                      </button>
+                    </div>
+                  </div>
+                  <div class="actions">
+                    <button class="plain" id="writing-save" type="submit">保存我的内容</button
+                    ><span id="writing-status" class="muted" role="status"></span>
+                  </div>
+                </form>
+              </details>
+              <details class="support" id="journal-panel" hidden>
+                <summary id="journal-title">同桌的工作记录</summary>
+                <ol id="events" class="events"></ol>
+              </details>
+            </div>
             <section class="study-setting-group" aria-labelledby="study-device-title">
               <h3 id="study-device-title">手机通知</h3>
               <p id="channel">正在读取通知设置</p>

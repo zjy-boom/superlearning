@@ -467,6 +467,7 @@ function showReceiptTarget(agreement) {
   const waiting = agreement === undefined;
   const unavailable = Boolean(id && (agreement?.id !== id || agreement.status === 'closed'));
   byId('study-thread').hidden = unavailable;
+  byId('study-archive').hidden = !agreement || unavailable;
   byId('study-receipt-status').hidden = !unavailable;
   if (!unavailable) return;
   const message = waiting ? '正在读取这次约定…' : '这次约定已结束或在当前工作区中找不到。';
