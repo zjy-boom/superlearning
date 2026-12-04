@@ -35,7 +35,6 @@ for (const card of glanceCards) {
   });
 }
 const studyDates = document.querySelectorAll('[data-study-date]');
-const welcomeGreeting = document.querySelector('kanshan-greeting');
 const dayLabel = new Intl.DateTimeFormat('zh-CN', {
   month: 'long',
   day: 'numeric',
@@ -43,7 +42,6 @@ const dayLabel = new Intl.DateTimeFormat('zh-CN', {
 });
 function updateStudyDate() {
   const date = new Date();
-  welcomeGreeting?.refresh?.(date);
   for (const field of studyDates) {
     const label = dayLabel.format(date);
     if (field.textContent !== label) {

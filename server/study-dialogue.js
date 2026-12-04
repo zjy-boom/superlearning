@@ -1,4 +1,4 @@
-import { modelConfigured } from './coach.js';
+import { modelConfigured, outputLimit } from './coach.js';
 
 const systemPrompt = [
   '你是学生的中文学习同桌。你只给学习反馈，不能操作工具、约定、文件或提醒。',
@@ -74,7 +74,7 @@ export async function interpretMessage({ agreement, text, lastStop, history = []
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.MODEL_API_KEY },
       body: JSON.stringify({
         model: env.MODEL_NAME,
-        max_tokens: 400,
+        ...outputLimit(env, 400),
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: JSON.stringify(context) },

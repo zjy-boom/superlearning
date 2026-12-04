@@ -260,6 +260,10 @@ function home() {
   switchView('desk');
   refreshList();
 }
+document.addEventListener('kanshan:model-changed', (event) => {
+  model = event.detail.configured;
+  refreshList();
+});
 function showSetup(topic = '', source = '', location = null) {
   setupLocation = location;
   el('course-topic').value = topic.slice(0, 160);

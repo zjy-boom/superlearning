@@ -33,6 +33,7 @@
     <link rel="stylesheet" href="/css/margin-note-geometry.css" />
     <link rel="stylesheet" href="/css/mobile-workspace.css" />
     <link rel="stylesheet" href="/css/margin-note-placement.css" />
+    <link rel="stylesheet" href="/css/model-settings.css" />
     <script type="module" src="/js/mobile-viewport.js"></script>
     <script type="module" src="/js/sidebar-toggle.js"></script>
     <script type="module" src="/js/hub-home.js"></script>
@@ -108,7 +109,15 @@
           </svg></button
         ><strong id="view-title">看山同桌</strong
         ><button id="file-resource" class="file-resource" hidden>收录到项目</button
-        ><span id="model-status">正在连接</span>
+        ><button
+          type="button"
+          id="model-status"
+          aria-label="选择或配置模型"
+          aria-haspopup="dialog"
+          aria-controls="model-dialog"
+        >
+          模型设置
+        </button>
         <button
           type="button"
           class="study-icon-button"
@@ -760,11 +769,51 @@
             </section>
             <section class="study-setting-group" aria-labelledby="study-model-title">
               <h3 id="study-model-title">模型</h3>
-              <p id="study-model-status">正在连接</p>
+              <button
+                id="study-model-status"
+                type="button"
+                aria-haspopup="dialog"
+                aria-controls="model-dialog"
+              >
+                模型设置
+              </button>
             </section>
           </div>
         </dialog>
       </section>
     </main>
+    <dialog id="model-dialog" aria-labelledby="model-heading">
+      <form id="model-form">
+        <header>
+          <h2 id="model-heading">模型设置</h2>
+          <button type="button" id="model-close" aria-label="关闭模型设置">×</button>
+        </header>
+        <p id="model-current"></p>
+        <fieldset id="model-fields" disabled>
+          <label for="model-provider">服务商</label>
+          <select id="model-provider"></select>
+          <div id="model-credentials" hidden>
+            <label for="model-name">模型 ID</label>
+            <input id="model-name" maxlength="128" autocomplete="off" spellcheck="false" />
+            <label for="model-key">API 密钥</label>
+            <input
+              id="model-key"
+              type="password"
+              maxlength="2048"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <small
+              >密钥保存在当前工作区的服务器上。验证时只发送测试消息，切换后提问和相关上下文会发给所选服务商。</small
+            >
+          </div>
+        </fieldset>
+        <p id="model-error" role="alert" hidden></p>
+        <footer>
+          <button type="button" id="model-remove" hidden>移除个人配置</button
+          ><button type="submit" id="model-apply" disabled>使用此模型</button>
+        </footer>
+      </form>
+    </dialog>
   </body>
 </html>

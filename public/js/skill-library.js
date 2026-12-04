@@ -526,6 +526,7 @@ document.addEventListener('kanshan:view-changed', (event) => {
   if (event.detail?.view === 'skills') onShown();
 });
 onShown();
+document.addEventListener('kanshan:model-changed', refresh);
 byId('sl-back').onclick = () => {
   switchView('chat', chatReturn || '#chat');
   byId('ask')?.focus();

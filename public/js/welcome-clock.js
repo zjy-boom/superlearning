@@ -19,8 +19,22 @@
     'kanshan-greeting',
     class extends HTMLElement {
       connectedCallback() {
-        this.refresh(new Date());
+        this.updateClock();
+        document.addEventListener('visibilitychange', this.updateClock);
+        window.addEventListener('pageshow', this.updateClock);
       }
+      disconnectedCallback() {
+        clearTimeout(this.timer);
+        document.removeEventListener('visibilitychange', this.updateClock);
+        window.removeEventListener('pageshow', this.updateClock);
+      }
+      updateClock = () => {
+        clearTimeout(this.timer);
+        const now = new Date();
+        this.refresh(now);
+        if (!document.hidden)
+          this.timer = setTimeout(this.updateClock, 60000 - (now.getTime() % 60000));
+      };
       refresh(date) {
         const hour = date.getHours();
         const [, greeting] = greetings.findLast(([start]) => start <= hour);

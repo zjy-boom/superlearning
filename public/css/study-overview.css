@@ -196,7 +196,6 @@
   background: #274b3b;
 }
 .tool-plus,
-.agent-shell[data-view='chat']:not(.has-chat) #model-status,
 .agent-shell:not(.has-chat) .tool-label {
   display: none;
 }

@@ -3,6 +3,7 @@ import { revealPanel } from './panel-motion.js';
 import { selectedSkillId, clearSkill, appendSkillTrace } from './skill-library.js';
 import { makeResourceDraggable } from './project-drag.js';
 import { renameButton } from './resource-rename.js';
+import { showInitialModel } from './model-settings.js';
 import { appendToolsAndSources, documentHash, uploadCourseFile } from './course-documents.js';
 import { pendingReply, phaseLabel, sendChat, thinkingDetails } from './chat-feedback.js';
 import { renderMarkdown } from './chat-markdown.js';
@@ -630,10 +631,7 @@ function loadThreads() {
         if (titlesDuringLoad.has(thread.id)) thread.title = titlesDuringLoad.get(thread.id);
       }
       threads = [...changed, ...fetched];
-      thinkingToggle.hidden = data.deepThinkingAvailable !== true;
-      const mode = data.model ? '模型已配置' : '本地工具模式';
-      el('model-status').textContent = mode;
-      el('study-model-status').textContent = mode;
+      showInitialModel(data);
     })
     .finally(() => {
       loadingThreads = null;

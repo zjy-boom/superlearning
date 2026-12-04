@@ -135,7 +135,7 @@ try {
       await checkFirstPaint(p, () => p.reload({ waitUntil: 'commit' }), '夜深了，同桌');
       await assertWelcome(p, '夜深了，同桌');
       assert.equal(await p.locator('[data-heat-preview]').isVisible(), false);
-      assert.equal(await p.locator('#model-status').isVisible(), false);
+      assert.equal(await p.locator('#model-status').isVisible(), true);
       const input = p.locator('#ask');
       assert.equal(await input.isVisible(), true);
       const [panel, title, invitation, form] = await Promise.all([

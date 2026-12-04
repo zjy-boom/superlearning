@@ -1,4 +1,4 @@
-import { modelConfigured } from './coach.js';
+import { modelConfigured, outputLimit } from './coach.js';
 import { currentReferences, memorySafeHistory } from './memory-chat.js';
 import { hasToolMarkup } from './model-output.js';
 import { createChatTools } from './tools/chat-tools.js';
@@ -409,7 +409,7 @@ export async function runToolTurn({
         },
         body: JSON.stringify({
           model: explicitMode && legacyAlias ? 'deepseek-flash' : env.MODEL_NAME,
-          max_tokens: thinkingEnabled ? Math.max(maxTokens, 8192) : maxTokens,
+          ...outputLimit(env, thinkingEnabled ? Math.max(maxTokens, 8192) : maxTokens),
           ...(explicitMode ? { thinking: { type: thinkingEnabled ? 'enabled' : 'disabled' } } : {}),
           ...(thinkingEnabled ? { reasoning_effort: 'high' } : {}),
           messages,

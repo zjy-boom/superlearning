@@ -5,6 +5,7 @@ import { createAgreement, decideReply, prepareDraft } from './study-policy.js';
 import { chooseInvitation } from './study-planner.js';
 import { interpretMessage } from './study-dialogue.js';
 import { modelConfigured } from './coach.js';
+import { openModelProfiles } from './model-profiles.js';
 import { supportsDeepThinking } from './tool-harness.js';
 import { chatAnswer, editSkills, listSkills } from './skills.js';
 import { createLessonService } from './lesson.js';
@@ -53,8 +54,14 @@ async function replaceFile(file, data) {
   await rename(temp, file);
 }
 
-export async function openStudyHost({ dir, now = Date.now, env = {}, plan = chooseInvitation }) {
+export async function openStudyHost({
+  dir,
+  now = Date.now,
+  env: deployment = {},
+  plan = chooseInvitation,
+}) {
   await mkdir(path.join(dir, 'drafts'), { recursive: true });
+  const models = await openModelProfiles(dir, deployment);
   const obsidian = await openObsidianSync({ dir, now });
   const documents = await openCourseDocuments({ dir, now });
   const memory = await openMemoryStore({ dir, now }).catch(() => {
@@ -299,6 +306,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     return snapshot();
   }
   async function receive(text, inboundId = null) {
+    const env = models.environment();
     if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
       if (inboundId) return snapshot();
       throw fail(400, '请输入 1 至 2000 字。');
@@ -517,7 +525,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
             .map(({ role, text, at }) => ({ role, text: text.slice(0, 500), at })),
           databasePath: path.join(dir, 'opendot', wakeKey.join('-') + '.sqlite'),
         },
-        env,
+        models.environment(),
       );
       await update((s) => {
         // A new edit or disconnect while the model was thinking invalidates this
@@ -587,6 +595,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     });
   }
   return {
+    models,
     obsidian,
     documents,
     memory,
@@ -594,7 +603,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       read: () => state,
       update: (change) =>
         stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
-      env,
+      getEnv: models.environment,
       memoryIsCurrent,
     }),
     async removeDocument(id) {
@@ -615,20 +624,23 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
     lessons: createLessonService({
       read: () => state,
       update,
-      env,
+      getEnv: models.environment,
       now,
       memoryContext,
       memoryIsCurrent,
     }),
     notebooks: () => ({ notebooks: listNotebooks(state) }),
-    notebook: (id) => ({ ...getNotebook(state, id), coachAvailable: modelConfigured(env) }),
+    notebook: (id) => ({
+      ...getNotebook(state, id),
+      coachAvailable: modelConfigured(models.environment()),
+    }),
     coachNotebook: createNotebookCoach({
       read: () => state,
       memoryContext,
       memoryIsCurrent,
       update: (change) =>
         stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
-      env,
+      getEnv: models.environment,
     }),
     async changeNotebook(data) {
       let id;
@@ -649,17 +661,17 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
         }
         return result.changed;
       });
-      return { ...getNotebook(state, id), coachAvailable: modelConfigured(env) };
+      return { ...getNotebook(state, id), coachAvailable: modelConfigured(models.environment()) };
     },
     projects: () => listProjects(state),
     async changeProjects(data) {
       await update((state) => editProjects(state, data));
       return listProjects(state);
     },
-    skills: () => listSkills(state, env),
+    skills: () => listSkills(state, models.environment()),
     async changeSkills(data) {
       await update((s) => editSkills(s, data));
-      return listSkills(state, env);
+      return listSkills(state, models.environment());
     },
     chats: () => (state.chats || []).map(chatForDisplay),
     async chat(
@@ -675,6 +687,7 @@ export async function openStudyHost({ dir, now = Date.now, env = {}, plan = choo
       },
       onProgress,
     ) {
+      const env = models.environment();
       if (typeof text !== 'string' || !text.trim() || text.length > 4000)
         throw fail(400, '请输入 1 至 4000 字。');
       if (deepThinking !== undefined && typeof deepThinking !== 'boolean')

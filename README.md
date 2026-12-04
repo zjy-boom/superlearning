@@ -76,6 +76,12 @@ npm start
 - 默认邀请留在网页收件箱。真手机私聊适配使用 Telegram 长轮询，需要宿主能出站访问 Telegram。学生先在自己的机器人私聊中点 Start，启动时从私有环境注入 `TELEGRAM_BOT_TOKEN` 和已绑定的 `TELEGRAM_CHAT_ID`。一个机器人使用一个收件实例。渠道受理与学生已读分别处理。手机可直接回复“暂停”或“改到10分钟后”。
 - 督学工作区、定时唤醒、备稿和手机通知由本项目实现。评委模式支持浏览器系统通知，手机点开通知即可接着回复。
 
+### 切换工作区模型
+
+右上角显示当前服务商和模型 ID。点击后可沿用服务器默认配置，或选择 OpenAI、Anthropic、腾讯混元、DeepSeek，填写模型 ID 和自己的 API 密钥，点击「验证并使用」。验证会向所选服务商发送一条简短测试消息，成功后新的对话请求、旁批和课堂讲解使用新配置。随时可以切回「服务器默认」。
+
+同一个体验码共用一份工作区设置。个人密钥存放在该工作区服务端的 `model-profiles.json`，接口仅返回模型名称和配置状态。请把数据卷及备份当作含有凭据的私有文件。腾讯混元入口使用 [TokenHub 广州接入地址](https://cloud.tencent.com/document/product/1823/130078)，Claude 入口使用 [Anthropic 官方兼容接口](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk)。
+
 ### 网页专注计时
 
 原有的[本机自习桌](http://127.0.0.1:4173/)保留学习计划、专注计时和手记。以下是这个页面的演示。
