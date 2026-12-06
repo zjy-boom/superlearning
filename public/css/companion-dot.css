@@ -1,0 +1,167 @@
+.agent-bar #dot-trigger {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 4px 8px 4px 5px;
+  background: transparent;
+  border: none;
+  border-radius: 18px;
+  color: #365649;
+  font:
+    600 13px/1 system-ui,
+    sans-serif;
+}
+.dot-orb {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 48% 52% 48% 50%;
+  background: radial-gradient(ellipse at 32% 23%, #dbeabe, #a2c49c 48%, #739e80 82%);
+  box-shadow:
+    inset 0 0 0 1px #48634735,
+    inset -1px -2px 3px #446b5226;
+}
+.dot-orb::before,
+.dot-orb::after {
+  content: '';
+  position: absolute;
+  top: 44%;
+  left: 33%;
+  width: 3px;
+  height: 5px;
+  border-radius: 100%;
+  background: #294738;
+}
+.dot-orb::after {
+  left: 61%;
+}
+#dot-trigger[data-invited]::after {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  top: 4px;
+  left: 27px;
+  border-radius: 50%;
+  background: #c6782d;
+  box-shadow: 0 0 0 2px #fafaf6;
+}
+.agent-bar #dot-trigger:hover,
+.agent-bar #dot-trigger[aria-expanded='true'] {
+  background: #eaf0e5;
+}
+#dot-panel {
+  position: fixed;
+  inset: var(--dot-panel-top, 60px) max(12px, env(safe-area-inset-right)) auto auto;
+  margin: 0;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(70dvh, 520px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 16px 18px;
+  border: 1px solid #d9e1d5;
+  border-radius: 16px;
+  color: #293f32;
+  background: #fffef9;
+  box-shadow: 0 6px 22px #263d2f15;
+}
+.dot-heading,
+.dot-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dot-heading {
+  justify-content: space-between;
+}
+.dot-heading h2 {
+  margin: 0;
+  font:
+    600 17px/1.4 system-ui,
+    sans-serif;
+}
+.dot-close {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 8px;
+  color: #607363;
+  background: transparent;
+  font-size: 22px;
+}
+#dot-message,
+#dot-quote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    15px/1.65 system-ui,
+    sans-serif;
+}
+#dot-message {
+  margin: 10px 0;
+}
+#dot-quote {
+  margin: 10px 0;
+  border-inline-start: 2px solid #a5bba0;
+  padding-inline-start: 10px;
+  color: #556957;
+}
+.dot-actions {
+  flex-wrap: wrap;
+}
+.dot-actions button {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #30523e;
+  background: #edf2e8;
+  font: inherit;
+  font-size: 14px;
+}
+#dot-panel button:hover {
+  background: #e0eadb;
+}
+#dot-trigger:focus-visible,
+#dot-panel button:focus-visible {
+  outline: 2px solid #577854;
+  outline-offset: 2px;
+}
+#dot-panel button:active,
+#dot-trigger:active .dot-orb {
+  transform: scale(0.97);
+}
+@media (max-width: 620px) {
+  .agent-bar #dot-trigger {
+    padding-inline: 2px;
+    gap: 3px;
+    min-width: 44px;
+  }
+  .agent-bar #model-status {
+    flex-shrink: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #dot-panel:popover-open {
+    animation: dot-arrives 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #dot-trigger .dot-orb {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #dot-trigger:hover .dot-orb {
+    transform: translateY(-1px);
+  }
+  @keyframes dot-arrives {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

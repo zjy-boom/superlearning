@@ -4,7 +4,13 @@ import { enableDialogMotion, enableDisclosureMotion, revealPanel } from './panel
 import { switchView } from './workspace.js';
 import { documentHash } from './course-documents.js';
 import { mountReflection } from './study-continuation.js';
+import { mountCompanionDot } from './companion-dot.js';
 const byId = (id) => document.getElementById(id);
+const updateDot = mountCompanionDot({
+  openStudy: () => switchView('study'),
+  openOriginal: () => openAgreedMaterial(),
+  formatTime,
+});
 mountReflection(byId('study-reflection'));
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const clockTime = new Intl.DateTimeFormat('zh-CN', {
@@ -303,7 +309,8 @@ document.addEventListener('kanshan:remind-source', ({ detail }) =>
   prepareStudyReview(detail, { documentId: detail.documentId, index: detail.index }),
 );
 
-byId('study-to-course').onclick = () => {
+byId('study-to-course').onclick = openAgreedMaterial;
+function openAgreedMaterial() {
   if (!latestAgreement) return;
   if (latestAgreement.annotation) {
     const { chatId, documentId, unit, annotationId } = latestAgreement.annotation;
@@ -329,7 +336,7 @@ byId('study-to-course').onclick = () => {
       detail: { topic: latestAgreement.goal, source: latestAgreement.material || '' },
     }),
   );
-};
+}
 function updateWritingState() {
   const a = latestAgreement;
   if (!a) return;
@@ -487,6 +494,7 @@ function render(state, force = false) {
     (agreement ? agreementTime(agreement) : '');
   if (!force && renderedSnapshot === snapshot) return;
   renderedSnapshot = snapshot;
+  updateDot(state);
   showReceiptTarget(agreement ?? null);
   const active = Boolean(agreement && agreement.status !== 'closed');
   const telegram = state.channel?.type === 'telegram';
@@ -593,6 +601,7 @@ async function refresh(force = false) {
   } catch {
     if (generation === currentGeneration) {
       notice('暂时连不上工作台，正在重新连接。', 'connection');
+      updateDot(null);
       showGlance(
         'offline',
         '学习约定',

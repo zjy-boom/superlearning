@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="/css/heatmap-preview.css" />
     <link rel="stylesheet" href="/css/course-documents.css" />
     <link rel="stylesheet" href="/css/document-preview.css" />
+    <link rel="stylesheet" href="/css/companion-dot.css" />
     <link rel="stylesheet" href="/css/memory.css" />
     <script type="module" src="/js/memory.js"></script>
     <link rel="stylesheet" href="/css/study-overview.css" />
@@ -145,7 +146,37 @@
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
+        <button
+          type="button"
+          id="dot-trigger"
+          popovertarget="dot-panel"
+          aria-label="打开 Dot 同桌"
+          aria-haspopup="dialog"
+          aria-controls="dot-panel"
+        >
+          <i class="dot-orb" aria-hidden="true"></i>Dot
+        </button>
       </header>
+      <section id="dot-panel" popover="auto" role="dialog" aria-labelledby="dot-title">
+        <div class="dot-heading">
+          <h2 id="dot-title">Dot 同桌</h2>
+          <button
+            type="button"
+            class="dot-close"
+            popovertarget="dot-panel"
+            popovertargetaction="hide"
+            aria-label="收起 Dot"
+          >
+            ×
+          </button>
+        </div>
+        <p id="dot-message">正在看你的学习约定…</p>
+        <blockquote id="dot-quote" hidden></blockquote>
+        <div class="dot-actions">
+          <button type="button" id="dot-study" hidden>查看约定</button>
+          <button type="button" id="dot-original" hidden>回到这句旁批</button>
+        </div>
+      </section>
       <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title" hidden>
         <div class="hub-scroll">
           <div class="hub-inner">
