@@ -16,7 +16,6 @@ const fullAnswers = answers.map((first) =>
   [first, ...Array(5).fill('再读一遍原句，试着把这处景象用自己的话说出来。')].join('\n\n'),
 );
 const questions = ['这个「垂」字怎么读？', '为什么这里用「齐飞」？'];
-const followups = ['可以把「垂」换成「落」吗？', '可以把「齐飞」换成「独飞」吗？'];
 const messages = [
   { role: 'user', text: '两句诗各写了什么？' },
   { role: 'assistant', text: quotes.map((quote) => '**' + quote + '**').join('\n\n') },
@@ -64,6 +63,7 @@ async function drag(page, handle, dx, dy) {
 }
 
 async function exercise(browser, engine, width) {
+  const followups = ['可以把「垂」换成「落」吗？', '可以把「齐飞」换成「独飞」吗？'];
   const mobile = width < 500;
   const dir = await mkdtemp(path.join(tmpdir(), 'kanshan-multi-note-'));
   const arrived = [Promise.withResolvers(), Promise.withResolvers()];
@@ -170,6 +170,58 @@ async function exercise(browser, engine, width) {
       assert.ok((await panel.boundingBox()).height <= before.height - 35);
       await drag(page, panel.locator('[data-note-handle="bottom"]'), 0, 55);
     }
+    // An existing note works without a Zhihu credential. Simulate a successful
+    // search separately to verify attribution and the editable follow-up draft.
+    const firstCard = card(0);
+    const lookup = firstCard.locator('.margin-zhihu');
+    const searchInput = lookup.getByRole('searchbox');
+    const searchButton = lookup.getByRole('button', { name: '搜索', exact: true });
+    const searches = [];
+    page.on('request', (req) => {
+      if (req.url().endsWith('/api/companion/zhihu/search')) searches.push(req.postDataJSON());
+    });
+    await press(lookup.locator('summary'));
+    assert.equal(await searchInput.inputValue(), questions[0]);
+    assert.equal(await searchInput.evaluate((el) => el === document.activeElement), false);
+    await searchInput.fill('杜甫 旅夜书怀');
+    assert.deepEqual(searches, []);
+    await press(searchButton);
+    await lookup.getByText('当前工作区还未连接知乎站内搜索。').waitFor();
+    assert.equal(
+      new URL(await lookup.locator('.margin-zhihu-more').getAttribute('href')).searchParams.get(
+        'q',
+      ),
+      '杜甫 旅夜书怀',
+    );
+    const result = {
+      title: '测试讨论',
+      author: '测试作者',
+      excerpt: '测试摘录。',
+      url: 'https://www.zhihu.com/question/123/answer/456?utm_source=openapi',
+    };
+    await page.route('**/api/companion/zhihu/search', (route) =>
+      route.fulfill({ json: { items: [result] } }),
+    );
+    await press(searchButton);
+    const resultLink = lookup.getByRole('link', { name: result.title });
+    await resultLink.waitFor();
+    assert.equal(await resultLink.getAttribute('href'), result.url);
+    assert.equal(await resultLink.getAttribute('target'), '_blank');
+    await lookup.getByText(result.author).waitFor();
+    await lookup.getByText(result.excerpt).waitFor();
+    await edit(0);
+    await input(0).fill(followups[0]);
+    await press(lookup.getByRole('button', { name: '带回追问' }));
+    const citedQuestion = await input(0).inputValue();
+    assert.ok(citedQuestion.startsWith(followups[0]));
+    for (const value of Object.values(result)) assert.ok(citedQuestion.includes(value));
+    followups[0] = citedQuestion;
+    assert.equal(await firstCard.locator('.margin-note-turn').count(), 1);
+    assert.deepEqual(searches, [{ query: '杜甫 旅夜书怀' }, { query: '杜甫 旅夜书怀' }]);
+    await input(0).fill('');
+    if (await firstCard.locator('.margin-note-read').isVisible())
+      await press(firstCard.locator('.margin-note-read'));
+    await page.unroute('**/api/companion/zhihu/search');
     await press(lines.nth(1));
     assert.deepEqual(
       await badges.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-expanded'))),
@@ -251,6 +303,7 @@ async function exercise(browser, engine, width) {
     assert.equal(await cards.locator('.margin-note-answer:visible').count(), 0);
     for (let i = 0; i < 2; i++) {
       assert.equal(received[i].quote, quotes[i]);
+      assert.equal(received[i].question, followups[i]);
       assert.deepEqual(received[i].previousQuestions, [
         { question: questions[i], answer: fullAnswers[i] },
       ]);

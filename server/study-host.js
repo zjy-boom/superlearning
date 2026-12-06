@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createAgreement, decideReply, prepareDraft } from './study-policy.js';
@@ -11,7 +12,7 @@ import { chatAnswer, editSkills, listSkills } from './skills.js';
 import { createLessonService } from './lesson.js';
 import { editNotebook, getNotebook, listNotebooks } from './notebooks.js';
 import { createNotebookCoach } from './notebook-coach.js';
-import { createChatAnnotations } from './chat-annotations.js';
+import { anchorForAgreement, createChatAnnotations } from './chat-annotations.js';
 import { openObsidianSync } from './obsidian-sync.js';
 import { openCourseDocuments } from './course-documents.js';
 import { openMemoryStore } from './memory.js';
@@ -37,7 +38,8 @@ const initial = () => ({
 });
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const copy = (value) => structuredClone(value);
-const event = (s, at, label) => s.events.push({ id: randomUUID(), at, label });
+const event = (s, at, label, wake) =>
+  s.events.push({ id: randomUUID(), at, label, ...(wake ? { wake } : {}) });
 const message = (s, at, role, text) => s.messages.push({ id: randomUUID(), at, role, text });
 
 function chatForDisplay(thread) {
@@ -119,32 +121,48 @@ export async function openStudyHost({
   }
   // Keep nextWake intact. A decision using the old source fails its version check.
   function detachDocument(s, id) {
-    if (s.agreement?.source?.documentId !== id || s.agreement.status === 'closed') return false;
+    const hasNotes = s.chatAnnotations?.some((note) => note.documentId === id);
+    if (hasNotes) s.chatAnnotations = s.chatAnnotations.filter((note) => note.documentId !== id);
+    const annotated = s.agreement?.annotation?.documentId === id;
+    if ((!annotated && s.agreement?.source?.documentId !== id) || s.agreement.status === 'closed')
+      return Boolean(hasNotes);
     const oldVersion = s.agreement.version;
-    delete s.agreement.source;
+    if (annotated) {
+      delete s.agreement.annotation;
+      delete s.agreement.annotationRequestId;
+      s.agreement.goal = '继续上次的学习';
+      s.draft = null;
+    } else delete s.agreement.source;
     s.agreement.version++;
     for (const item of s.pending) {
-      if (item.goalId === s.agreement.id && item.source?.documentId === id) {
-        delete item.source;
-        if (item.version === oldVersion) item.version = s.agreement.version;
-      }
+      if (item.goalId !== s.agreement.id) continue;
+      if (annotated && item.annotationAgreementId === s.agreement.id)
+        delete item.annotationAgreementId;
+      else if (item.source?.documentId === id) delete item.source;
+      else continue;
+      if (item.version === oldVersion) item.version = s.agreement.version;
     }
     return true;
   }
-  const boundDocument = state.agreement?.source?.documentId;
-  if (boundDocument && state.agreement.status !== 'closed') {
-    try {
-      documents.stat(boundDocument);
-    } catch (error) {
-      if (error.status !== 404) throw error;
-      await update((s) => detachDocument(s, boundDocument));
-    }
+  // A stop between removing the SQLite document and replacing state.json can
+  // leave anchors behind. Discard them before the same file can be re-uploaded.
+  const anchoredDocuments = new Set(
+    (state.chatAnnotations || []).map((note) => note.documentId).filter(Boolean),
+  );
+  if (state.agreement?.source?.documentId) anchoredDocuments.add(state.agreement.source.documentId);
+  if (state.agreement?.annotation?.documentId)
+    anchoredDocuments.add(state.agreement.annotation.documentId);
+  if (anchoredDocuments.size) {
+    const available = new Set(documents.list().map((doc) => doc.id));
+    for (const id of anchoredDocuments)
+      if (!available.has(id)) await update((s) => detachDocument(s, id));
   }
   function snapshot() {
     return copy({
       agreement: state.agreement,
       draft: state.draft,
       events: state.events.slice(-60),
+      wakeModelConfigured: modelConfigured(models.environment()),
       messages: state.messages.slice(-60),
       channel: { type: channel ? channel.type || 'telegram' : 'desk' },
     });
@@ -165,6 +183,7 @@ export async function openStudyHost({
         id: randomUUID(),
         version: s.agreement.version,
         goalId: s.agreement.id,
+        ...(s.agreement.annotation ? { annotationAgreementId: s.agreement.id } : {}),
         ...(s.agreement.exercise ? { exercise: s.agreement.exercise } : {}),
         ...(s.agreement.source
           ? {
@@ -247,7 +266,7 @@ export async function openStudyHost({
       agreement.exercisePrompt = section.quiz.prompt;
     }
     if (s.agreement)
-      s.history.push({
+      (s.history ||= []).push({
         agreement: s.agreement,
         messages: s.messages,
         events: s.events,
@@ -271,7 +290,46 @@ export async function openStudyHost({
     event(s, at, '已记下目标和本次联系约定');
   }
   async function create(input) {
-    await update((s) => installAgreement(s, input));
+    await update((s) => {
+      if (!input?.annotation) return installAgreement(s, input);
+      if (input.source || input.exercise) throw fail(400, '一次只能约一处原文。');
+      const anchor = anchorForAgreement(s, input.annotation, documents);
+      const active = s.agreement;
+      if (typeof input.requestId !== 'string' || !/^[\w-]{1,128}$/.test(input.requestId))
+        throw fail(400, '这次旁批约定缺少请求编号。');
+      const prior =
+        active?.annotationRequestId === input.requestId
+          ? active
+          : s.history?.findLast((round) => round.agreement.annotationRequestId === input.requestId)
+              ?.agreement;
+      if (prior) {
+        if (prior !== active || prior.status === 'closed') throw fail(409, '这次约定已经结束。');
+        if (
+          prior.annotation.annotationId !== anchor.annotationId ||
+          prior.wakeAt !== input.wakeAt ||
+          prior.annotation.stuck !== anchor.stuck
+        )
+          throw fail(409, '这次约定已被修改，请重新选择时间。');
+        return false;
+      }
+      if (active && active.status !== 'closed') {
+        if (
+          active.annotation?.annotationId === anchor.annotationId &&
+          active.wakeAt === input.wakeAt &&
+          active.annotation.stuck === anchor.stuck
+        )
+          return false;
+        if (input.replace?.id !== active.id || input.replace.version !== active.version)
+          throw fail(409, '还有一个学习约定。请确认是否替换。');
+        active.status = 'closed';
+        active.version++;
+      } else if (input.replace) throw fail(409, '约定刚刚变了，请重新确认时间。');
+      installAgreement(s, { ...input, goal: '接着看「' + anchor.quote.slice(0, 64) + '」' });
+      s.agreement.annotation = anchor;
+      s.agreement.annotationRequestId = input.requestId;
+      s.chatAnnotations.find((note) => note.id === anchor.annotationId).agreementId =
+        s.agreement.id;
+    });
     return snapshot();
   }
   async function reschedule(when) {
@@ -356,7 +414,7 @@ export async function openStudyHost({
         at,
         reply,
         Boolean(inboundId),
-        a.source ? '同桌已在学习桌回复你，打开可以继续。' : reply,
+        a.source || a.annotation ? '同桌已在学习桌回复你，打开可以继续。' : reply,
       );
       if (result.kind === 'message' && modelConfigured(env)) {
         dialogue = {
@@ -366,6 +424,7 @@ export async function openStudyHost({
           outId: inboundId ? s.pending.at(-1)?.id : null,
           context: {
             agreement: copy(a),
+            ...memoryContext(a.goal + ' ' + value),
             text: value,
             lastStop: s.lastStop,
             history: s.messages
@@ -392,8 +451,12 @@ export async function openStudyHost({
             if (dialogue.outId && out?.status !== 'queued') return false;
             const last = s.messages.find((item) => item.id === dialogue.messageId);
             if (!last) return false;
+            if (dialogue.context.refs.length && !memoryIsCurrent(dialogue.context.refs))
+              return false;
             last.text = interpreted.reply;
-            if (out && !out.source) out.text = interpreted.reply;
+            if (dialogue.context.refs.length) last.memoryRefs = dialogue.context.refs;
+            if (out && !out.source && !out.annotationAgreementId && !dialogue.context.refs.length)
+              out.text = interpreted.reply;
             if (interpreted.progress && ['started', 'progress'].includes(interpreted.kind)) {
               if (s.agreement.status !== 'paused') s.agreement.status = 'engaged';
               event(s, now(), '学生自述进展 · ' + interpreted.progress);
@@ -434,7 +497,9 @@ export async function openStudyHost({
         if (!out) break;
         let accepted = false;
         try {
-          accepted = (await channel.send(out.text, out.exercise, out.source)).accepted === true;
+          accepted =
+            (await channel.send(out.text, out.exercise, out.source, out.annotationAgreementId))
+              .accepted === true;
         } catch {
           /* status unknown */
         }
@@ -496,7 +561,7 @@ export async function openStudyHost({
       const notesVersion = JSON.stringify(recentNotes);
       const book = a.exercise && state.notebooks?.find((b) => b.id === a.exercise.notebookId);
       const section = book?.sections.find((entry) => entry.id === a.exercise.sectionId);
-      const wakeQuery = [a.goal, a.source?.name, book?.title, section?.title]
+      const wakeQuery = [a.goal, a.annotation?.stuck, a.source?.name, book?.title, section?.title]
         .filter(Boolean)
         .join(' ');
       const learningMemories = recall(wakeQuery, 'wake');
@@ -507,6 +572,20 @@ export async function openStudyHost({
       if (recentNotes.length) wakeKey.push(createHash('sha256').update(notesVersion).digest('hex'));
       if (learningMemories.length)
         wakeKey.push(createHash('sha256').update(memoryVersion).digest('hex'));
+      const checkpoint = wakeKey.join('-');
+      let databasePath = path.join(dir, 'opendot', checkpoint + '.sqlite');
+      // SQLite also appends an ownership database and journal suffix on Windows.
+      if (
+        process.platform === 'win32' &&
+        databasePath.length + '.owner.sqlite-journal'.length >= 260 &&
+        !existsSync(databasePath)
+      ) {
+        databasePath = path.join(
+          dir,
+          'opendot',
+          createHash('sha256').update(checkpoint).digest('hex') + '.sqlite',
+        );
+      }
       const decision = await plan(
         a,
         {
@@ -523,7 +602,7 @@ export async function openStudyHost({
             .filter((m) => !m.memoryRefs)
             .slice(-8)
             .map(({ role, text, at }) => ({ role, text: text.slice(0, 500), at })),
-          databasePath: path.join(dir, 'opendot', wakeKey.join('-') + '.sqlite'),
+          databasePath,
         },
         models.environment(),
       );
@@ -537,6 +616,14 @@ export async function openStudyHost({
         )
           return false;
         s.nextWake = null;
+        const wake = {
+          version: a.version,
+          action: decision.action,
+          mode: decision.mode,
+          ...(decision.mode === 'model'
+            ? { memories: learningMemories.length, noteEdits: recentNotes.length }
+            : {}),
+        };
         if (decision.action === 'wait') {
           s.agreement.status = 'quiet';
           const reasons = {
@@ -544,17 +631,18 @@ export async function openStudyHost({
             unavailable: 'OpenDot 模型调用失败，本轮未发送',
             model: '同桌决定安静，已结束本轮跟进 · OpenDot 模型判断',
           };
-          event(s, now(), reasons[decision.mode] || '同桌决定安静，已结束本轮跟进');
+          event(s, now(), reasons[decision.mode] || '同桌决定安静，已结束本轮跟进', wake);
           return;
         }
         // Titles and headings from a private folder belong on the signed-in desk.
         const phoneText =
-          recentNotes.length || a.source || learningMemories.length
+          recentNotes.length || a.source || a.annotation || learningMemories.length
             ? followUp
               ? '按我们的约定，再来问这一回。手头正顺就继续，想一起学可以打开学习桌。'
               : '到约好的学习时间了。手头正顺就继续，想一起开始可以打开学习桌。'
             : decision.text;
         tell(s, now(), decision.text, true, phoneText);
+        if (a.annotation) s.messages.at(-1).origin = 'annotation-wake';
         if (learningMemories.length)
           s.messages.at(-1).memoryRefs = learningMemories.map(({ id, revision }) => ({
             id,
@@ -570,6 +658,7 @@ export async function openStudyHost({
             ({ local: '本地策略', model: 'OpenDot 模型判断', fallback: '模型暂不可用，本地接续' }[
               decision.mode
             ] || '督学策略'),
+          wake,
         );
         if (!followUp && a.maxFollowUps > 0) s.nextWake = now() + a.followUpMinutes * 60_000;
       });
@@ -594,21 +683,25 @@ export async function openStudyHost({
       }
     });
   }
+  const annotations = createChatAnnotations({
+    read: () => state,
+    documents,
+    update: (change) =>
+      stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
+    getEnv: models.environment,
+    memoryIsCurrent,
+    memoryContext,
+  });
   return {
     models,
     obsidian,
     documents,
     memory,
-    annotations: createChatAnnotations({
-      read: () => state,
-      update: (change) =>
-        stopped ? Promise.reject(fail(503, '工作区已关闭，请重新打开。')) : update(change),
-      getEnv: models.environment,
-      memoryIsCurrent,
-    }),
+    annotations,
     async removeDocument(id) {
       await update((s) => {
         documents.remove(id);
+        annotations.discardDocumentRequests(id);
         return detachDocument(s, id);
       });
       return { deleted: true };
@@ -683,6 +776,7 @@ export async function openStudyHost({
         documentIds,
         timeZone,
         deepThinking,
+        webSearch,
         requestId = randomUUID(),
       },
       onProgress,
@@ -692,6 +786,8 @@ export async function openStudyHost({
         throw fail(400, '请输入 1 至 4000 字。');
       if (deepThinking !== undefined && typeof deepThinking !== 'boolean')
         throw fail(400, '深度思考选项无效。');
+      if (webSearch !== undefined && typeof webSearch !== 'boolean')
+        throw fail(400, '联网搜索选项无效。');
       if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(requestId))
         throw fail(400, '无效的消息编号。');
       const value = text.trim();
@@ -706,6 +802,7 @@ export async function openStudyHost({
             documentIds ?? null,
             ...(timeZone !== undefined ? [timeZone] : []),
             ...(deepThinking !== undefined ? [{ deepThinking }] : []),
+            ...(webSearch !== undefined ? [{ webSearch }] : []),
           ]),
         )
         .digest('hex');
@@ -725,6 +822,8 @@ export async function openStudyHost({
       if (id && !thread) throw fail(404, '这段对话不存在。');
       if (deepThinking && !supportsDeepThinking(env))
         throw fail(409, '当前模型无法启用深度思考，请关闭开关后重试。');
+      if (webSearch && !supportsDeepThinking(env))
+        throw fail(409, '联网搜索需要使用支持此功能的 DeepSeek 官方模型。');
       const previousIds =
         thread?.messages.findLast((m) => m.role === 'user' && Array.isArray(m.documentIds))
           ?.documentIds || [];
@@ -788,6 +887,7 @@ export async function openStudyHost({
             skillId,
             state,
             deepThinking,
+            webSearch,
             onProgress,
           }));
         await update((s) => {
@@ -819,6 +919,7 @@ export async function openStudyHost({
               requestId,
               requestDigest: digest,
               ...(deepThinking !== undefined ? { deepThinking } : {}),
+              ...(webSearch !== undefined ? { webSearch } : {}),
               ...(documentIds !== undefined || selected.length || previousIds.length
                 ? { documentIds: selected }
                 : {}),

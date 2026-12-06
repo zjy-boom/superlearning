@@ -2,6 +2,7 @@ const phaseLabels = {
   sending: '正在发送',
   accepted: '看山收到消息了',
   reading: '正在读你的材料',
+  searching: '正在联网查找来源',
   thinking: '正在深度思考',
   composing: '正在组织回答',
   continuing: '正在接着写',

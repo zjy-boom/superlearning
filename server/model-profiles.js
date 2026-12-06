@@ -37,6 +37,7 @@ export function describeModel(env, active = 'default') {
     company: active === 'default' ? defaultLabel(env) : providers.get(active).label,
     modelName: configured ? (alias ? 'deepseek-flash' : env.MODEL_NAME) : '',
     deepThinkingAvailable,
+    webSearchAvailable: deepThinkingAvailable,
   };
 }
 

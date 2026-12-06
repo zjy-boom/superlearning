@@ -4,7 +4,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification('看山同桌', {
       body: data.body || '到约定的学习时间了。',
       icon: '/assets/kanshan.png',
-      data: { exercise: data.exercise, source: data.source },
+      data: { exercise: data.exercise, source: data.source, agreementId: data.agreementId },
     }),
   );
 });
@@ -29,7 +29,9 @@ self.addEventListener('notificationclick', (event) => {
               Number.isSafeInteger(source.index) &&
               source.index > 0
             ? new URLSearchParams({ document: source.documentId, unit: source.index }).toString()
-            : 'study';
+            : uuid.test(event.notification.data?.agreementId)
+              ? new URLSearchParams({ agreement: event.notification.data.agreementId }).toString()
+              : 'study';
       const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const openDesk = pages.find((page) => {
         const current = new URL(page.url);

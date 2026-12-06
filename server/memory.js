@@ -95,7 +95,10 @@ function parse(input) {
     if (input.topic !== undefined || action === 'add')
       intent.topic = clean(input.topic === undefined ? '' : input.topic, 80, '课程或主题', true);
     intent.source = input.source === undefined ? 'manual' : input.source;
-    if (!['chat', 'manual'].includes(intent.source)) throw fail(400, '记忆来源无效。');
+    if (!['chat', 'manual', 'reflection'].includes(intent.source))
+      throw fail(400, '记忆来源无效。');
+    if (intent.source === 'reflection' && (intent.kind !== 'preference' || intent.topic))
+      throw fail(400, '复盘讲法只能保存为学习偏好。');
     if (input.sourceChatId != null) {
       if (
         intent.source !== 'chat' ||
@@ -134,6 +137,7 @@ export async function openMemoryStore({ dir, now = Date.now }) {
       source TEXT NOT NULL, sourceChatId TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS progress_topic ON items(topicKey) WHERE kind='progress';
+    CREATE UNIQUE INDEX IF NOT EXISTS teaching_reflection ON items(source) WHERE source='reflection';
     CREATE TABLE IF NOT EXISTS receipts (
       requestHash TEXT PRIMARY KEY, intentHash TEXT NOT NULL, itemId TEXT NOT NULL
     );
@@ -199,10 +203,21 @@ export async function openMemoryStore({ dir, now = Date.now }) {
           throw fail(413, '本工作区记忆操作记录已满，仍可遗忘已有记忆。');
         const kind = intent.kind ?? item.kind,
           topic = intent.topic ?? item.topic;
+        const source =
+          item?.source === 'reflection' && kind === 'preference' && !topic
+            ? 'reflection'
+            : intent.source;
+        if (!item && source === 'reflection')
+          item = db.prepare("SELECT * FROM items WHERE source='reflection'").get();
         if (kind === 'progress' && !topic) throw fail(400, '请为学习停点填写课程或主题。');
         const topicKey = subject(topic);
         const fingerprint = hash(
-          JSON.stringify([kind, topicKey, normal(intent.text).replace(/[。.!！]+$/u, '')]),
+          JSON.stringify([
+            kind,
+            topicKey,
+            normal(intent.text).replace(/[。.!！]+$/u, ''),
+            ...(source === 'reflection' ? [source] : []),
+          ]),
         );
         const identical = db.prepare('SELECT id FROM items WHERE fingerprint=?').get(fingerprint);
         const course =
@@ -233,7 +248,7 @@ export async function openMemoryStore({ dir, now = Date.now }) {
             topicKey,
             intent.text,
             fingerprint,
-            intent.source,
+            source,
             intent.sourceChatId ?? null,
             at,
             at,
@@ -267,6 +282,12 @@ export async function openMemoryStore({ dir, now = Date.now }) {
       keywords = terms(q);
     const ranked = [];
     for (const item of list()) {
+      // The learner explicitly chose this field for the next explanation. A short
+      // follow-up such as “再来一道” need not repeat keywords from the reflection.
+      if (item.source === 'reflection') {
+        ranked.push({ item, score: 30 });
+        continue;
+      }
       const topic = subject(item.topic);
       if (topic && !hasSubject(q, topic)) continue;
       const reminder = reminderWords.test(item.text);

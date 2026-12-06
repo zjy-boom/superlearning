@@ -3,8 +3,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { open } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
+import { documentSizeError, maxDocumentBytes } from '../public/js/document-limits.js';
+import { recognizePdfPage } from './pdf-ocr.js';
 
-export const maxDocumentBytes = 10 * 1024 * 1024;
+export { maxDocumentBytes };
 const summary = 'id,name,kind,unitCount,createdAt';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const notFound = () => fail(404, '这份课件不在当前工作区。');
@@ -34,6 +36,7 @@ function parse(kind, bytes) {
 
 export async function openCourseDocuments({ dir, now = Date.now }) {
   const file = path.join(dir, 'course-documents.sqlite');
+  const pendingOcr = new Map();
   await (await open(file, 'a', 0o600)).close();
   function access(fn) {
     const db = new DatabaseSync(file);
@@ -51,6 +54,10 @@ export async function openCourseDocuments({ dir, now = Date.now }) {
     );
     CREATE TABLE IF NOT EXISTS units (
       documentId TEXT NOT NULL, idx INTEGER NOT NULL, label TEXT NOT NULL, text TEXT NOT NULL,
+      PRIMARY KEY(documentId,idx)
+    );
+    CREATE TABLE IF NOT EXISTS pdf_ocr (
+      documentId TEXT NOT NULL, idx INTEGER NOT NULL, layout TEXT NOT NULL,
       PRIMARY KEY(documentId,idx)
     );`),
   );
@@ -79,23 +86,71 @@ export async function openCourseDocuments({ dir, now = Date.now }) {
           .map((u) => ({ ...u, hasText: Boolean(u.hasText) }));
         return { ...document, units, firstReadableIndex: units.find((u) => u.hasText)?.index || 1 };
       }),
-    read(id, index) {
+    read(id, index, { includeOcr = false } = {}) {
       return access((db) => {
         const { name, kind } = stat(db, id);
         if (!Number.isSafeInteger(index) || index < 1) throw fail(400, '请选择有效的原文位置。');
         const row = db
-          .prepare('SELECT label,text FROM units WHERE documentId=? AND idx=?')
+          .prepare(
+            includeOcr
+              ? 'SELECT u.label,u.text,o.layout FROM units u LEFT JOIN pdf_ocr o USING(documentId,idx) WHERE u.documentId=? AND u.idx=?'
+              : 'SELECT label,text FROM units WHERE documentId=? AND idx=?',
+          )
           .get(id, index);
         if (!row) throw fail(404, '课件中没有这个位置。');
-        return { documentId: id, name, kind, index, ...row };
+        return {
+          documentId: id,
+          name,
+          kind,
+          index,
+          label: row.label,
+          text: row.text,
+          ...(row.layout ? { ocr: JSON.parse(row.layout) } : {}),
+        };
       });
+    },
+    async recognize(id, index) {
+      const part = this.read(id, index, { includeOcr: true });
+      if (part.kind !== 'pdf') throw fail(400, '文字识别仅适用于扫描 PDF。');
+      if (part.ocr || part.text.trim()) return part;
+      const key = id + ':' + index;
+      if (pendingOcr.has(key)) return pendingOcr.get(key);
+      const job = recognizePdfPage(() => this.download(id).bytes, index)
+        .then(({ text, ocr }) => {
+          if (pendingOcr.get(key) !== job) throw notFound();
+          access((db) => {
+            db.exec('BEGIN IMMEDIATE');
+            stat(db, id);
+            if (!db.prepare('SELECT 1 FROM pdf_ocr WHERE documentId=? AND idx=?').get(id, index)) {
+              const size = db
+                .prepare('SELECT sum(length(text)) AS n FROM units WHERE documentId=?')
+                .get(id);
+              if (size.n + text.length > 1_000_000)
+                throw fail(413, '这份课件的文字量已达上限，请按章节拆分。');
+              db.prepare('INSERT INTO pdf_ocr VALUES(?,?,?)').run(id, index, JSON.stringify(ocr));
+              db.prepare('UPDATE units SET text=? WHERE documentId=? AND idx=?').run(
+                text,
+                id,
+                index,
+              );
+            }
+            db.exec('COMMIT');
+          });
+          return this.read(id, index, { includeOcr: true });
+        })
+        .finally(() => {
+          if (pendingOcr.get(key) === job) pendingOcr.delete(key);
+        });
+      pendingOcr.set(key, job);
+      return job;
     },
     download(id) {
       return access((db) => {
         const { name } = stat(db, id);
+        const { source } = db.prepare('SELECT source FROM documents WHERE id=?').get(id);
         return {
           name,
-          bytes: Buffer.from(db.prepare('SELECT source FROM documents WHERE id=?').get(id).source),
+          bytes: Buffer.from(source.buffer, source.byteOffset, source.byteLength),
         };
       });
     },
@@ -103,9 +158,11 @@ export async function openCourseDocuments({ dir, now = Date.now }) {
       return access((db) => {
         db.exec('PRAGMA secure_delete=ON; BEGIN IMMEDIATE');
         stat(db, id);
+        db.prepare('DELETE FROM pdf_ocr WHERE documentId=?').run(id);
         db.prepare('DELETE FROM units WHERE documentId=?').run(id);
         db.prepare('DELETE FROM documents WHERE id=?').run(id);
         db.exec('COMMIT');
+        for (const key of pendingOcr.keys()) if (key.startsWith(id + ':')) pendingOcr.delete(key);
         return { deleted: true };
       });
     },
@@ -155,7 +212,7 @@ export async function openCourseDocuments({ dir, now = Date.now }) {
       const kind = path.extname(name).slice(1).toLowerCase();
       if (!['pdf', 'docx', 'pptx'].includes(kind)) throw fail(415, '支持 PDF、DOCX 和 PPTX 课件。');
       if (!bytes.length) throw fail(422, '课件为空。');
-      if (bytes.length > maxDocumentBytes) throw fail(413, '课件不能超过 10 MiB。');
+      if (bytes.length > maxDocumentBytes) throw fail(413, documentSizeError(bytes.length));
       const id = createHash('sha256').update(name).update('\0').update(bytes).digest('hex');
       const existing = access((db) =>
         db.prepare('SELECT ' + summary + ' FROM documents WHERE id=?').get(id),

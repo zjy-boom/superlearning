@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { openCourseDocuments } from '../server/course-documents.js';
 import { openStudyHost } from '../server/study-host.js';
 import { createServer } from '../server/index.js';
@@ -60,7 +61,7 @@ async function directory(t) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
-test('PDF page locations and Chinese text persist; blank files explain OCR', async (t) => {
+test('PDF page locations and Chinese text persist; pages without text remain readable', async (t) => {
   const dir = await directory(t);
   const docs = await openCourseDocuments({ dir });
   const bytes = await fixture('recursion.pdf');
@@ -75,11 +76,10 @@ test('PDF page locations and Chinese text persist; blank files explain OCR', asy
   assert.deepEqual(docs.download(pdf.id).bytes, bytes);
   assert.equal((await docs.add(pdf.name, bytes)).id, pdf.id);
   assert.equal((await openCourseDocuments({ dir })).get(pdf.id).units.length, 2);
-  await assert.rejects(
-    docs.add('图片.pdf', await fixture('empty.pdf')),
-    (e) => e.status === 422 && /OCR/.test(e.message),
-  );
-  assert.equal(docs.list().length, 1);
+  const scanned = await docs.add('图片.pdf', await fixture('empty.pdf'));
+  assert.equal(docs.read(scanned.id, 1).text, '');
+  assert.equal(docs.get(scanned.id).units[0].hasText, false);
+  assert.equal(docs.list().length, 2);
 });
 test('Word paragraph numbers include empty paragraphs; slides follow presentation order', async (t) => {
   const docs = await openCourseDocuments({ dir: await directory(t) });
@@ -134,16 +134,14 @@ test('Word retains opening order across nested paragraphs and empty first paragr
     ['', '外层结尾', '文本框', '末段'],
   );
   const empty = await fixture('blank.docx');
-  await assert.rejects(
-    docs.add('空白.docx', empty),
-    (e) => e.status === 422 && /没有可提取/.test(e.message),
-  );
+  const blank = await docs.add('空白.docx', empty);
+  assert.ok(docs.get(blank.id).units.every((unit) => !unit.hasText));
   const tooMany = await fixture('paragraph-limit.docx');
   await assert.rejects(
     docs.add('超长.docx', tooMany),
     (e) => e.status === 413 && /5000/.test(e.message),
   );
-  assert.equal(docs.list().length, 1);
+  assert.equal(docs.list().length, 2);
 });
 test('one document read covers all extracted Word paragraphs with their original locations', async (t) => {
   const docs = await openCourseDocuments({ dir: await directory(t) });
@@ -250,7 +248,7 @@ test('HTTP upload/download requires the right workspace; deletion revokes an agr
   const { request } = await import('node:http');
   function call(
     url,
-    { method = 'GET', cookie = '', data, origin = 'https://review.example' } = {},
+    { method = 'GET', cookie = '', data, origin = 'https://review.example', contentLength } = {},
   ) {
     return new Promise((resolve, reject) => {
       const req = request(
@@ -262,6 +260,7 @@ test('HTTP upload/download requires the right workspace; deletion revokes an agr
             origin,
             cookie,
             'Content-Type': 'application/octet-stream',
+            ...(contentLength !== undefined ? { 'Content-Length': contentLength } : {}),
           },
         },
         (res) => {
@@ -276,8 +275,17 @@ test('HTTP upload/download requires the right workspace; deletion revokes an agr
       req.end(data);
     });
   }
-  const bytes = await fixture('recursion.pptx');
+  // The two-slide deck embeds a 2048 × 2048 PNG. Gzip keeps the tracked fixture small.
+  const bytes = gunzipSync(await fixture('lecture-image.pptx.gz'));
+  assert.ok(bytes.length > 12 * 1024 * 1024);
   assert.equal((await call(base)).code, 401);
+  const tooLarge = await call(base + '?name=oversized.pptx', {
+    method: 'POST',
+    cookie: 'a',
+    contentLength: 50 * 1024 * 1024 + 1,
+  });
+  assert.equal(tooLarge.code, 413);
+  assert.match(JSON.parse(tooLarge.raw).error, /50 MiB/);
   const uploaded = await call(base + '?name=slides.pptx', {
     method: 'POST',
     data: bytes,
@@ -286,6 +294,10 @@ test('HTTP upload/download requires the right workspace; deletion revokes an agr
   assert.equal(uploaded.code, 201);
   const { id } = JSON.parse(uploaded.raw);
   const url = base + '?id=' + id;
+  assert.equal(
+    JSON.parse((await call(url + '&unit=2', { cookie: 'a' })).raw).text,
+    '第二张的边界条件',
+  );
   assert.equal((await call(url + '&unit=1', { cookie: 'b' })).code, 404);
   assert.equal((await call(url + '&download=1', { cookie: 'b' })).code, 404);
   const original = await call(url + '&download=1', { cookie: 'a' });

@@ -202,6 +202,7 @@ export async function chatAnswer({
   pauseForThisWake,
   reminder,
   deepThinking,
+  webSearch,
   onProgress,
 }) {
   const catalog = allSkills(state.skillLibrary ?? freshLibrary());
@@ -231,6 +232,7 @@ export async function chatAnswer({
         memory,
         reminder,
         deepThinking,
+        webSearch,
         onProgress,
       })
     );
@@ -254,6 +256,7 @@ export async function chatAnswer({
       documentIds,
       memory,
       deepThinking,
+      webSearch,
       onProgress,
     });
     return { ...reply, skillCalls: [{ id: skill.id, name: skill.name, source: skill.source }] };

@@ -159,6 +159,8 @@ try {
           'composer should sit above the bottom safe area',
         );
       await p.locator('#chat-tools').click();
+      assert.equal(await p.locator('#tool-stats, #tool-mcp').count(), 0);
+      await p.locator('#chat-more-actions summary').click();
       for (const id of [
         'chat-upload',
         'chat-thinking',

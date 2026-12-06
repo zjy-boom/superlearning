@@ -41,6 +41,7 @@ async function run(engine, width, height) {
     await page.locator('#ask').fill('春江水暖');
     const openPicker = async () => {
       await page.locator('#chat-tools').click();
+      await page.locator('#chat-more-actions summary').click();
       await page.locator('#pick-skill').click();
       await page.getByRole('button', { name: '在对话中使用统计字数', exact: true }).waitFor();
     };
