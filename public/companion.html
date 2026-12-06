@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="/css/heatmap-preview.css" />
     <link rel="stylesheet" href="/css/course-documents.css" />
     <link rel="stylesheet" href="/css/document-preview.css" />
+    <link rel="stylesheet" href="/css/companion-dot.css" />
     <link rel="stylesheet" href="/css/memory.css" />
     <script type="module" src="/js/memory.js"></script>
     <link rel="stylesheet" href="/css/study-overview.css" />
@@ -146,6 +147,51 @@
           </svg>
         </button>
       </header>
+      <div id="dot-companion">
+        <section id="dot-bubble" aria-label="Dot 的学习邀请" hidden>
+          <div class="dot-heading">
+            <strong>Dot 同桌</strong>
+            <button type="button" class="dot-close" id="dot-dismiss" aria-label="收起这次邀请">
+              ×
+            </button>
+          </div>
+          <p id="dot-invite-text"></p>
+          <blockquote id="dot-invite-quote" hidden></blockquote>
+          <button type="button" id="dot-continue"></button>
+        </section>
+        <span id="dot-announcement" class="dot-sr" role="status"></span>
+        <button
+          type="button"
+          id="dot-trigger"
+          popovertarget="dot-panel"
+          aria-label="打开 Dot 同桌"
+          aria-haspopup="dialog"
+          aria-controls="dot-panel"
+        >
+          <span class="dot-orb" aria-hidden="true"><i class="dot-face"></i></span>
+          <span class="dot-name" aria-hidden="true">Dot</span>
+        </button>
+      </div>
+      <section id="dot-panel" popover="auto" role="dialog" aria-labelledby="dot-title">
+        <div class="dot-heading">
+          <h2 id="dot-title">Dot 同桌</h2>
+          <button
+            type="button"
+            class="dot-close"
+            popovertarget="dot-panel"
+            popovertargetaction="hide"
+            aria-label="收起 Dot"
+          >
+            ×
+          </button>
+        </div>
+        <p id="dot-message">正在看你的学习约定…</p>
+        <blockquote id="dot-quote" hidden></blockquote>
+        <div class="dot-actions">
+          <button type="button" id="dot-study" hidden>查看约定</button>
+          <button type="button" id="dot-original" hidden>回到这句旁批</button>
+        </div>
+      </section>
       <section id="desk-view" class="desk-scroll hub-home" aria-labelledby="hub-title" hidden>
         <div class="hub-scroll">
           <div class="hub-inner">
