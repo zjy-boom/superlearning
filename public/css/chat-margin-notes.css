@@ -189,6 +189,145 @@ body[data-view='chat'] .chat-space {
   display: none;
 }
 
+.margin-zhihu {
+  margin-block-end: 8px;
+  color: #536757;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.margin-zhihu summary {
+  width: fit-content;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.margin-zhihu-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-block: 8px;
+}
+.margin-zhihu-form input {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid #d4dbd0;
+  border-radius: 6px;
+  background: white;
+  color: #263e2e;
+  font: inherit;
+  font-size: 16px;
+}
+.margin-zhihu button {
+  border: 0;
+  padding: 5px 3px;
+  background: transparent;
+  color: #315b45;
+  font: inherit;
+  cursor: pointer;
+}
+.margin-zhihu button:disabled {
+  opacity: 0.55;
+}
+.margin-zhihu :is(a, summary, button):hover {
+  text-decoration: underline;
+}
+.margin-zhihu :focus-visible {
+  outline: 2px solid #52745a;
+  outline-offset: -1px;
+}
+.margin-zhihu a {
+  color: #315b45;
+  text-underline-offset: 3px;
+}
+.margin-zhihu-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.margin-zhihu-results li {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  margin-block: 12px;
+}
+.margin-zhihu-results li > a {
+  font-weight: 600;
+}
+.margin-zhihu-results p,
+.margin-zhihu-status {
+  margin: 4px 0;
+}
+.margin-zhihu-more:not([hidden]) {
+  display: inline-block;
+  margin-block: 5px;
+}
+
+.note-disclosure,
+.continuation-record {
+  margin-block: 8px;
+  color: #415b4c;
+  font-size: 0.9rem;
+}
+.note-disclosure summary {
+  width: fit-content;
+  padding-block: 5px;
+  cursor: pointer;
+}
+.note-disclosure form {
+  display: grid;
+  gap: 8px;
+  padding: 6px 2px;
+}
+.note-disclosure label {
+  display: grid;
+  gap: 4px;
+}
+.note-disclosure input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px;
+  border: 1px solid #cbd5c6;
+  border-radius: 7px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+.note-disclosure button {
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px solid #cbd5c6;
+  border-radius: 7px;
+  background: #eff3eb;
+  color: #244c38;
+  cursor: pointer;
+}
+.note-disclosure :is(summary, button):hover {
+  color: #162f22;
+  text-decoration: underline;
+}
+.note-disclosure :is(summary, input, button):focus-visible {
+  outline: 2px solid #52745a;
+  outline-offset: -1px;
+}
+.note-disclosure p,
+.continuation-record p {
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.note-disclosure p:empty,
+.continuation-record p:empty {
+  display: none;
+}
+.continuation-record a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.margin-note-turns:not(:empty) + .continuation-record {
+  margin-block-start: 10px;
+}
+
 .margin-note-turn + .margin-note-turn {
   margin-block-start: 14px;
   padding-block-start: 12px;

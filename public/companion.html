@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="/css/learning-hub.css" />
     <link rel="stylesheet" href="/css/heatmap-preview.css" />
     <link rel="stylesheet" href="/css/course-documents.css" />
+    <link rel="stylesheet" href="/css/document-preview.css" />
     <link rel="stylesheet" href="/css/memory.css" />
     <script type="module" src="/js/memory.js"></script>
     <link rel="stylesheet" href="/css/study-overview.css" />
@@ -167,35 +168,6 @@
               <div id="my-lessons" aria-live="polite"><p class="hub-wait">正在读取书签…</p></div>
               <p class="workspace-status" id="desk-note" role="status"></p>
             </section>
-            <h2 class="activity-heading">进阶学习体验</h2>
-            <nav class="hub-activities" aria-label="学习活动">
-              <button type="button" class="hub-activity" data-hub-action="create">
-                <span class="hub-art hub-art-book" aria-hidden="true">
-                  <i class="hub-orbit"></i>
-                  <span class="hub-book"><i></i><i></i></span>
-                  <i class="hub-spark"></i>
-                </span>
-                <span>根据大纲建笔记本</span>
-              </button>
-              <button type="button" class="hub-activity" data-hub-action="explore">
-                <span class="hub-art hub-art-network" aria-hidden="true">
-                  <i class="hub-net-path"></i><i class="hub-net-dot"></i>
-                </span>
-                <span>沉浸式探索</span>
-              </button>
-              <button type="button" class="hub-activity" data-hub-action="quiz">
-                <span class="hub-art hub-art-quiz" aria-hidden="true">
-                  <span class="hub-checks"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-                </span>
-                <span>小测验</span>
-              </button>
-              <button type="button" class="hub-activity" data-hub-action="cards">
-                <span class="hub-art hub-art-deck" aria-hidden="true">
-                  <span class="hub-deck"><i></i><i></i><i></i></span>
-                </span>
-                <span>创建抽认卡</span>
-              </button>
-            </nav>
             <section class="hub-shelf" aria-labelledby="hub-shelf-title">
               <div class="hub-section-head">
                 <h2 id="hub-shelf-title">我的学习笔记本</h2>
@@ -322,7 +294,51 @@
               </button>
             </header>
             <blockquote class="margin-note-quote"></blockquote>
-            <div class="margin-note-history" aria-label="这一句的问答"></div>
+            <div class="margin-note-history" aria-label="这一句的问答">
+              <div class="margin-note-turns"></div>
+              <div class="continuation-record" hidden>
+                <a></a>
+                <p class="continuation-stuck"></p>
+                <p class="continuation-invite"></p>
+                <p class="continuation-reply"></p>
+              </div>
+              <details class="continue-tomorrow note-disclosure">
+                <summary>明天从这句继续</summary>
+                <form>
+                  <label
+                    >上次卡在哪儿？<input
+                      name="stuck"
+                      type="text"
+                      maxlength="1200"
+                      placeholder="可以只留原句"
+                  /></label>
+                  <label
+                    >什么时候来找你？<input name="wake" type="datetime-local" required
+                  /></label>
+                  <button name="save" type="submit">约好时间</button>
+                  <p role="status"></p>
+                </form>
+              </details>
+              <div class="note-reflection"></div>
+              <details class="margin-zhihu">
+                <summary>找知乎讨论</summary>
+                <form class="margin-zhihu-form" role="search" aria-label="知乎站内搜索">
+                  <input
+                    type="search"
+                    maxlength="120"
+                    required
+                    aria-label="发给知乎的搜索词"
+                    placeholder="输入想查的关键词"
+                  />
+                  <button type="submit">搜索</button>
+                </form>
+                <p class="margin-zhihu-status" role="status"></p>
+                <ul class="margin-zhihu-results"></ul>
+                <a class="margin-zhihu-more" target="_blank" rel="noopener noreferrer" hidden
+                  >去知乎继续搜索 ↗</a
+                >
+              </details>
+            </div>
             <button type="button" class="margin-note-compose" hidden>提问</button>
             <form class="margin-note-form">
               <textarea
@@ -351,7 +367,31 @@
           <div id="skill-choice" hidden></div>
           <div id="chat-attachments" class="course-chips" aria-label="待发送的附件" hidden></div>
           <input type="file" id="chat-file" accept=".pdf,.docx,.pptx" multiple hidden />
-          <div id="chat-tool-menu" class="course-tool-menu" hidden>
+          <div
+            id="chat-tool-menu"
+            class="course-tool-menu"
+            role="group"
+            aria-label="对话工具"
+            hidden
+          >
+            <button
+              type="button"
+              id="chat-thinking"
+              aria-pressed="false"
+              title="让 DeepSeek 先推敲，再回答"
+              hidden
+            >
+              深度思考
+            </button>
+            <button
+              type="button"
+              id="chat-web-search"
+              aria-pressed="false"
+              title="允许 DeepSeek 查阅公开网页并列出来源"
+              hidden
+            >
+              联网搜索
+            </button>
             <button
               type="button"
               id="chat-upload"
@@ -373,26 +413,16 @@
               </svg>
               <span>上传文件</span>
             </button>
-            <button
-              type="button"
-              id="chat-thinking"
-              aria-pressed="false"
-              title="让 DeepSeek 先推敲，再回答"
-              hidden
-            >
-              <span class="thinking-mark" aria-hidden="true"></span>深度思考
-            </button>
-            <button class="study-open" id="chat-study-action" type="button">◷ 学习约定</button>
-            <a href="#documents">选择已上传课件</a>
-            <button type="button" id="tool-study-reminder">约学习提醒</button>
-            <button type="button" id="pick-skill">选用学习工具</button>
-            <button type="button" id="tool-stats">计算一组数据 <code>/stats</code></button>
-            <button type="button" id="tool-review-plan">
-              排复习日期 <code>/review-plan</code>
-            </button>
-            <button type="button" id="tool-mcp">查看远端工具 <code>/mcp</code></button>
-            <button type="button" id="list-starter">整理成清单</button>
-            <button type="button" id="word-starter">统计字数</button>
+            <a href="#documents">从已有文件选择</a>
+            <button class="study-open" id="chat-study-action" type="button">学习约定</button>
+            <details id="chat-more-actions">
+              <summary>更多学习操作</summary>
+              <button type="button" id="tool-study-reminder">约学习提醒</button>
+              <button type="button" id="pick-skill">选用学习工具</button>
+              <button type="button" id="tool-review-plan">安排复习日期</button>
+              <button type="button" id="list-starter">整理成清单</button>
+              <button type="button" id="word-starter">统计字数</button>
+            </details>
           </div>
           <div class="ask-tools">
             <button
@@ -460,7 +490,7 @@
         </div>
       </template>
       <section id="notebook-view" class="desk-scroll" aria-label="学习笔记本" hidden></section>
-      <section id="hub-view" class="desk-scroll" aria-label="进阶学习活动" hidden></section>
+      <section id="hub-view" class="desk-scroll" aria-label="笔记本工具" hidden></section>
       <section id="projects-view" class="desk-scroll" hidden></section>
       <section
         id="setup-view"
@@ -561,6 +591,9 @@
                 />
                 <label for="wake">提醒时间</label>
                 <input id="wake" name="wakeAt" type="datetime-local" step="1" required />
+                <p id="study-wake-intro" class="study-wake-hint" hidden>
+                  合上电脑也可以。到点后，OpenDot 会参考学习进展，决定是否提醒你。
+                </p>
                 <details class="options">
                   <summary>附上学习材料</summary>
                   <div class="options-body">
@@ -587,6 +620,15 @@
                 <button type="button" class="solid" id="study-to-course">
                   进入课堂，开始学习 →
                 </button>
+                <button
+                  type="button"
+                  id="study-wake-record"
+                  class="plain"
+                  aria-haspopup="dialog"
+                  aria-controls="study-settings-sheet"
+                >
+                  查看约定记录
+                </button>
               </div>
             </section>
             <section class="inbox study-note" id="inbox-panel" aria-labelledby="inbox-title" hidden>
@@ -605,9 +647,26 @@
                   <button class="plain" type="submit">发送</button>
                 </div>
               </form>
+              <div id="study-reflection"></div>
             </section>
           </div>
         </div>
+        <template id="teaching-reflection-template">
+          <details class="note-disclosure">
+            <summary>复盘一下</summary>
+            <form>
+              <label
+                >哪种讲法对你有用？<input
+                  name="explanation"
+                  maxlength="500"
+                  required
+                  placeholder="比如，先拿两个数试一下，我就懂了"
+              /></label>
+              <button type="submit" name="save">下次这样讲</button>
+              <p role="status"></p>
+            </form>
+          </details>
+        </template>
         <dialog
           id="study-settings-sheet"
           class="study-settings-sheet"

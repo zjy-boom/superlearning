@@ -30,6 +30,12 @@ export async function chooseInvitation(agreement, context, env = {}) {
       {
         goal: agreement.goal,
         material: agreement.material.slice(0, 4000),
+        ...(agreement.annotation
+          ? {
+              markedPassage: agreement.annotation.quote,
+              studentQuestion: agreement.annotation.stuck,
+            }
+          : {}),
         ...(agreement.source
           ? { agreedSource: { name: agreement.source.name, label: agreement.source.label } }
           : {}),

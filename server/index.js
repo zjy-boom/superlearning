@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { modelConfigured, reply } from './coach.js';
 import { describeModel } from './model-profiles.js';
+import { searchZhihu } from './zhihu-search.js';
 import { openStudyHost } from './study-host.js';
 import { createTelegramChannel } from './study-telegram.js';
 import { openReview } from './review.js';
-import { maxDocumentBytes } from './course-documents.js';
+import { documentSizeError, maxDocumentBytes } from '../public/js/document-limits.js';
+import { documentPreviewAsset } from './document-preview-assets.js';
 
 const publicRoot = fileURLToPath(new URL('../public/', import.meta.url));
 const types = {
@@ -45,7 +47,7 @@ async function streamChat(res, companion, data) {
     const thread = await companion.chat(data, (stage) => {
       if (
         stage === lastStage ||
-        !['accepted', 'reading', 'thinking', 'composing', 'continuing'].includes(stage)
+        !['accepted', 'reading', 'searching', 'thinking', 'composing', 'continuing'].includes(stage)
       )
         return;
       lastStage = stage;
@@ -81,6 +83,22 @@ async function readJson(req, limit = 32768) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw fail(400, '消息格式有误。');
   return data;
+}
+
+async function readDocument(req, contentLength) {
+  const body = contentLength > 0 ? Buffer.allocUnsafe(contentLength) : null;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    if (size + chunk.length > maxDocumentBytes) {
+      req.resume();
+      throw fail(413, documentSizeError());
+    }
+    if (body) chunk.copy(body, size);
+    else chunks.push(chunk);
+    size += chunk.length;
+  }
+  return body ? body.subarray(0, size) : Buffer.concat(chunks, size);
 }
 
 async function readContext(req) {
@@ -181,10 +199,20 @@ export function createServer(env = process.env, personalHost = null, review = nu
         if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
           throw fail(403, '请求来源无效。');
         if (!companion) throw fail(503, '督学工作区尚未启动。');
+        if (pathname === '/api/companion/zhihu/search') {
+          if (req.method !== 'POST') throw fail(405, '请求方法无效。');
+          if (!req.headers.origin) throw fail(403, '请从当前学习工作区搜索。');
+          const { query } = await readJson(req, 2048);
+          return send(res, 200, { items: await searchZhihu(query, env.ZHIHU_ACCESS_SECRET) });
+        }
         if (pathname === '/api/companion/documents') {
           const query = new URL(req.url, 'http://localhost').searchParams;
           const docs = companion.documents;
           const id = query.get('id');
+          if (req.method === 'POST' && query.get('ocr') === '1') {
+            if (!req.headers.origin) throw fail(403, '请从当前工作区识别扫描页。');
+            return send(res, 200, await docs.recognize(id, Number(query.get('unit'))));
+          }
           if (req.method === 'DELETE') {
             if (!req.headers.origin || (review && req.headers.origin !== review.origin.origin))
               throw fail(403, '请从当前工作区删除课件。');
@@ -209,7 +237,9 @@ export function createServer(env = process.env, personalHost = null, review = nu
             return send(
               res,
               200,
-              query.has('unit') ? docs.read(id, Number(query.get('unit'))) : docs.get(id),
+              query.has('unit')
+                ? docs.read(id, Number(query.get('unit')), { includeOcr: true })
+                : docs.get(id),
             );
           }
           if (req.method !== 'POST') throw fail(405, '请求方法无效。');
@@ -222,19 +252,16 @@ export function createServer(env = process.env, personalHost = null, review = nu
             ].includes(req.headers['content-type']?.split(';')[0])
           )
             throw fail(415, '请直接上传 PDF、DOCX 或 PPTX 文件。');
-          if (Number(req.headers['content-length']) > maxDocumentBytes)
-            throw fail(413, '课件不能超过 10 MiB。');
+          const contentLength = Number(req.headers['content-length']);
+          if (contentLength > maxDocumentBytes) {
+            res.setHeader('Connection', 'close');
+            throw fail(413, documentSizeError(contentLength));
+          }
           if (uploads >= 2) throw fail(429, '正在解析其他课件，请稍后重试。');
           uploads++;
           try {
-            const chunks = [];
-            let size = 0;
-            for await (const chunk of req) {
-              size += chunk.length;
-              if (size > maxDocumentBytes) throw fail(413, '课件不能超过 10 MiB。');
-              chunks.push(chunk);
-            }
-            return send(res, 201, await docs.add(query.get('name'), Buffer.concat(chunks, size)));
+            const bytes = await readDocument(req, contentLength);
+            return send(res, 201, await docs.add(query.get('name'), bytes));
           } finally {
             uploads--;
           }
@@ -270,8 +297,15 @@ export function createServer(env = process.env, personalHost = null, review = nu
         if (pathname === '/api/companion/time' && req.method === 'GET')
           return send(res, 200, companion.studyTime());
         if (pathname === '/api/companion/annotations' && req.method === 'GET') {
-          const chatId = new URL(req.url, 'http://localhost').searchParams.get('chatId');
-          return send(res, 200, { annotations: companion.annotations.list(chatId) });
+          const params = new URL(req.url, 'http://localhost').searchParams;
+          const chatId = params.get('chatId');
+          const documentId = params.get('documentId');
+          if (documentId !== null && chatId !== null) throw fail(400, '一次只能选择一处原文。');
+          if (documentId !== null && !params.has('unit'))
+            return send(res, 200, { units: companion.annotations.documentUnits(documentId) });
+          const target =
+            documentId !== null ? { documentId, unit: Number(params.get('unit')) } : { chatId };
+          return send(res, 200, { annotations: companion.annotations.list(target) });
         }
         if (pathname === '/api/companion/models') {
           if (req.method === 'GET') return send(res, 200, companion.models.list());
@@ -298,6 +332,16 @@ export function createServer(env = process.env, personalHost = null, review = nu
         switch (pathname) {
           case '/api/companion/annotations':
             return send(res, 200, await companion.annotations.ask(data));
+          case '/api/companion/teaching-reflection': {
+            const { item } = companion.memory.apply({
+              action: 'add',
+              kind: 'preference',
+              source: 'reflection',
+              text: data.text,
+              requestId: data.requestId,
+            });
+            return send(res, 200, { item });
+          }
           case '/api/companion/memory': {
             const { action, id, revision, text, kind, topic, requestId } = data;
             companion.memory.apply({
@@ -379,11 +423,24 @@ export function createServer(env = process.env, personalHost = null, review = nu
         }
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw fail(405, '请求方法无效。');
+      const previewAsset = documentPreviewAsset(pathname);
+      if (previewAsset) {
+        const bytes = await readFile(previewAsset.file);
+        res.writeHead(200, { 'Content-Type': previewAsset.type, 'Cache-Control': 'no-cache' });
+        return res.end(req.method === 'HEAD' ? undefined : bytes);
+      }
+      if (pathname === '/document-preview.html') {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src blob: data:; media-src blob: data:; font-src blob: data:; frame-src 'none'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+        );
+      }
       const name =
         pathname === '/' ? (personalHost ? 'companion.html' : 'index.html') : pathname.slice(1);
       const pluginDownload = name === 'downloads/kanshan-folder-sync.zip';
       if (
         !pluginDownload &&
+        name !== 'document-preview.html' &&
         !/^(index\.html|companion\.html|review\.html|study-sw\.js|study\.webmanifest|style\.css|css\/[a-z-]+\.css|js\/[a-z-]+\.js|assets\/[a-z-]+\.(png|svg))$/.test(
           name,
         )

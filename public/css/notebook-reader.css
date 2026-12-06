@@ -106,26 +106,6 @@
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-.nb-modes {
-  display: flex;
-  border-bottom: 1px solid #dce1da;
-  gap: 8px;
-  margin: 0 0 23px;
-}
-.nb-page .nb-mode {
-  margin-bottom: -1px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 6px 10px 9px;
-  font-size: 13px;
-  background: none;
-  color: #657267;
-}
-.nb-mode[aria-current] {
-  color: #204d39;
-  border-bottom-color: #406a50;
-  font-weight: 600;
-}
 .nb-manuscript {
   white-space: pre-wrap;
   font-size: 16px;
@@ -368,9 +348,6 @@
   .nb-notebook-title {
     margin: 11px 0 17px;
     font-size: 25px;
-  }
-  .nb-modes {
-    margin-bottom: 16px;
   }
   .nb-manuscript {
     font-size: 15px;

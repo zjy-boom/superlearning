@@ -100,6 +100,23 @@
   margin-top: 0;
   font-size: clamp(27px, 4vw, 38px);
 }
+#study-view .study-wake-hint,
+#study-view #study-wake-record {
+  color: var(--study-muted);
+  font: 400 13px/1.55 var(--study-sans);
+}
+#study-view .study-wake-hint {
+  margin: 0;
+}
+#study-view #study-wake-record {
+  margin-top: 8px;
+  text-align: start;
+}
+#study-view #events small {
+  display: block;
+  margin-top: 3px;
+  color: var(--study-muted);
+}
 #study-view :is(.solid, .soft, .plain, .composer button) {
   min-height: 44px;
   padding: 7px 0;

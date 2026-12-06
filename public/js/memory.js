@@ -43,7 +43,11 @@ function updateRow(row, item) {
   meta.textContent = [
     item.kind === 'progress' ? '学习进度' : '学习偏好',
     item.topic,
-    item.source === 'chat' ? '来自对话' : '手动记录',
+    item.source === 'reflection'
+      ? '来自学习复盘'
+      : item.source === 'chat'
+        ? '来自对话'
+        : '手动记录',
   ]
     .filter(Boolean)
     .join(' · ');

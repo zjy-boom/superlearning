@@ -41,8 +41,6 @@ function bookRow(book) {
   const mark = element('span', 'hub-book-mark');
   mark.setAttribute('aria-hidden', 'true');
   const copy = element('span', 'hub-book-copy');
-  const resumeLabels = { quiz: '继续练习', cards: '继续复习', explore: '继续探索' };
-  const resume = resumeLabels[book?.cursor?.activity] || '继续学习';
   if (book) {
     row.dataset.notebookId = book.id;
     const details = [book.sectionTitle, book.sectionCount ? book.sectionCount + ' 节' : ''].filter(
@@ -57,7 +55,7 @@ function bookRow(book) {
     );
     row.addEventListener('click', () => start('create'));
   }
-  row.append(mark, copy, element('span', 'hub-book-arrow', book ? resume + ' →' : '建笔记本 →'));
+  row.append(mark, copy, element('span', 'hub-book-arrow', book ? '继续阅读 →' : '建笔记本 →'));
   return row;
 }
 

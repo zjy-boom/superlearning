@@ -149,6 +149,113 @@
   font: inherit;
   line-height: 1.75;
 }
+.document-page {
+  width: min(100%, 1240px);
+  padding: clamp(16px, 3vw, 40px);
+}
+.document-back-nav,
+.document-toolbar,
+.document-modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.document-back-nav {
+  gap: 18px;
+  font-size: 13px;
+}
+.document-toolbar {
+  flex-wrap: wrap;
+  margin-block: 16px 10px;
+}
+.document-toolbar .course-locator {
+  margin: 0 auto 0 0;
+  min-width: 0;
+}
+.document-toolbar select {
+  min-width: 0;
+  max-width: min(48vw, 28em);
+}
+.document-modes {
+  gap: 0;
+  border: 1px solid #cad4c9;
+  border-radius: 8px;
+}
+.document-modes .course-button {
+  border-color: transparent;
+  background: transparent;
+}
+.document-modes [aria-pressed='true'] {
+  background: #e6eee1;
+  font-weight: 600;
+}
+.document-layout {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+}
+.document-layout:has(.document-margin:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 31%);
+}
+.document-surface {
+  min-width: 0;
+}
+.document-transcript {
+  margin: 0;
+  padding: clamp(20px, 4vw, 44px);
+  background: #fffefa;
+  color: #263a30;
+  border: 1px solid #dbe1d5;
+  border-radius: 12px;
+  font-size: 16px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.document-margin.margin-note {
+  position: sticky;
+  top: 12px;
+  max-height: min(70dvh, 700px);
+  overflow: auto;
+}
+.document-margin > .margin-note-card {
+  flex: none;
+}
+.document-margin > .margin-note-card + .margin-note-card {
+  padding-top: 12px;
+  border-top: 1px solid #dbe1d5;
+}
+.document-note-links:empty {
+  display: none;
+}
+.document-note-links:not(:empty) {
+  margin-bottom: 10px;
+}
+::highlight(kanshan-document-note) {
+  background-color: #dcebd5;
+  text-decoration: underline #587a54;
+}
+.document-ask {
+  z-index: 30;
+}
+.document-page [hidden] {
+  display: none !important;
+}
+@media (max-width: 840px) {
+  .document-layout:has(.document-margin:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .document-margin.margin-note {
+    position: fixed;
+    z-index: 24;
+    inset: auto 10px max(10px, env(safe-area-inset-bottom), var(--workspace-vv-bottom-gap, 0px));
+    max-height: min(46dvh, 450px, calc(var(--workspace-vv-height, 100dvh) - 36px));
+    box-shadow: 0 3px 20px #293e302b;
+  }
+  .document-layout:has(.document-margin:not([hidden])) {
+    padding-bottom: min(46dvh, 450px);
+  }
+}
 .course-tool-menu:not([hidden]),
 .course-chips:not([hidden]),
 .course-refs {

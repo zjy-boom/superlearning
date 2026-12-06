@@ -1,8 +1,11 @@
 import { showPhoneSettings } from './phone.js';
+import { wakeReceipt } from './study-wake-receipt.js';
 import { enableDialogMotion, enableDisclosureMotion, revealPanel } from './panel-motion.js';
 import { switchView } from './workspace.js';
 import { documentHash } from './course-documents.js';
+import { mountReflection } from './study-continuation.js';
 const byId = (id) => document.getElementById(id);
+mountReflection(byId('study-reflection'));
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const clockTime = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
@@ -192,6 +195,10 @@ function openSettings(focusTarget) {
   focusTarget.focus();
 }
 settingsButton.addEventListener('click', () => openSettings(byId('study-settings-close')));
+byId('study-wake-record').addEventListener('click', () => {
+  byId('journal-panel').open = true;
+  openSettings(byId('journal-title'));
+});
 byId('gap').addEventListener('invalid', (event) => openSettings(event.target));
 byId('study-settings-close').addEventListener('click', () => revealPanel(settingsSheet, false));
 settingsSheet.addEventListener('close', () => {
@@ -298,6 +305,14 @@ document.addEventListener('kanshan:remind-source', ({ detail }) =>
 
 byId('study-to-course').onclick = () => {
   if (!latestAgreement) return;
+  if (latestAgreement.annotation) {
+    const { chatId, documentId, unit, annotationId } = latestAgreement.annotation;
+    location.hash = new URLSearchParams({
+      ...(documentId ? { document: documentId, unit } : { chat: chatId }),
+      annotation: annotationId,
+    }).toString();
+    return;
+  }
   if (latestAgreement.source) {
     location.hash = documentHash(latestAgreement.source.documentId, latestAgreement.source.index);
     return;
@@ -435,6 +450,12 @@ function renderEvents(events) {
   for (const item of recent) {
     const row = document.createElement('li');
     row.append(textNode('time', formatTime(item.at)), textNode('span', item.label));
+    if (item.wake?.mode === 'model') {
+      const inputs = ['学习目标', '约定时间'];
+      if (item.wake.memories) inputs.push(item.wake.memories + ' 条相关学习记忆');
+      if (item.wake.noteEdits) inputs.push(item.wake.noteEdits + ' 条近期笔记改动');
+      row.lastElementChild.append(textNode('small', '判断时参考了' + inputs.join('、')));
+    }
     list.append(row);
   }
 }
@@ -498,6 +519,7 @@ function render(state, force = false) {
       : '这次提醒只会留在网页里。';
   renderGlance(agreement, state, channelName);
   createForm.hidden = active;
+  byId('study-wake-intro').hidden = !state.wakeModelConfigured;
   byId('current').hidden = !active;
   byId('agreement-title').hidden = active;
   byId('study-settings-current').hidden = !active;
@@ -505,16 +527,21 @@ function render(state, force = false) {
   byId('reply-text').disabled = !active;
   replyForm.querySelector('button').disabled = !active;
   if (active) {
-    byId('study-to-course').textContent = agreement.source
-      ? '回到课件原文 →'
-      : agreement.exercise
-        ? '回到本节练习 →'
-        : '进入课堂，开始学习 →';
+    byId('study-to-course').textContent = agreement.annotation
+      ? '回到这句旁批 →'
+      : agreement.source
+        ? '回到课件原文 →'
+        : agreement.exercise
+          ? '回到本节练习 →'
+          : '进入课堂，开始学习 →';
     byId('current-goal').textContent = agreement.goal;
     const wakeDate = new Date(agreement.wakeAt);
     if (Number.isFinite(wakeDate.getTime())) byId('current-time').dateTime = wakeDate.toISOString();
     else byId('current-time').removeAttribute('datetime');
     byId('current-time').textContent = agreementTime(agreement);
+    const receipt = wakeReceipt(agreement, state);
+    byId('study-wake-record').textContent =
+      [formatTime(receipt.at, clockTime), receipt.label].filter(Boolean).join(' · ') + ' ›';
     byId('current-channel').textContent = channelName;
     const tone = agreement.tone === 'firm' ? '拖延时直接一点' : '温和提醒';
     const follow = agreement.maxFollowUps

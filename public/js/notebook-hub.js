@@ -352,7 +352,7 @@ async function loadBook(q, token) {
     const sectionId = q.get('section') || book.cursor.sectionId;
     if (!book.sections.some((s) => s.id === sectionId))
       throw Error('该章节不存在，返回工作台可重新选择。');
-    const mode = q.get('mode') || book.cursor.activity || 'read';
+    const mode = q.get('mode') || 'read';
     if (!modes.includes(mode)) throw Error('无法识别这项学习活动。');
     if (book.cursor.sectionId !== sectionId || book.cursor.activity !== mode) {
       book = await api(endpoint, {
@@ -416,14 +416,7 @@ document.addEventListener('kanshan:hub-action', (e) => {
     return;
   }
   if (notebookId) {
-    route(
-      sectionHash(
-        notebookId,
-        sectionId,
-        action === 'resume' ? (sectionId ? 'read' : null) : action,
-        itemId,
-      ),
-    );
+    route(sectionHash(notebookId, sectionId, action === 'resume' ? 'read' : action, itemId));
     return;
   }
   const q = new URLSearchParams({ hub: action });

@@ -9,7 +9,7 @@ import { openStudyHost } from '../../server/study-host.js';
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 for (const [engine, width, height] of [
   [chromium, 1440, 900],
-  [webkit, 390, 844],
+  [process.argv[2] === 'chromium' ? chromium : webkit, 390, 844],
 ]) {
   const dir = await mkdtemp(path.join(tmpdir(), 'kanshan-reading-'));
   const host = await openStudyHost({ dir, env: {} });
@@ -97,12 +97,50 @@ for (const [engine, width, height] of [
     await p.getByText('第一段讨论连续信号。', { exact: true }).waitFor();
     await p.locator('#reader-back').click();
     await p.locator('#desk-view').waitFor();
-    assert.equal(await p.locator('.hub-activities button').count(), 4);
+    assert.equal(await p.getByRole('heading', { name: '进阶学习体验' }).count(), 0);
+    assert.equal(await p.locator('.hub-activities').count(), 0);
     assert.equal(await p.locator('[href="#documents"]').first().isVisible(), true);
     assert.equal(
       await p.locator('.hub-inner').evaluate((e) => e.scrollWidth <= e.clientWidth),
       true,
     );
+    await p.getByRole('button', { name: /从一篇笔记开始/ }).click();
+    await p.locator('#nb-example').click();
+    await p.locator('#nb-create').click();
+    const reader = p.locator('#notebook-view');
+    await reader.locator('.nb-reading').waitFor();
+    const notebookId = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('notebook');
+    const { sections } = host.notebook(notebookId);
+    const section = sections[1];
+    if (width < 600) await reader.getByLabel('切换章节').selectOption(section.id);
+    else await reader.getByRole('button', { name: section.title, exact: true }).click();
+    await reader.locator('.nb-section-title').getByText(section.title, { exact: true }).waitFor();
+    const sectionUrl =
+      base + '#' + new URLSearchParams({ notebook: notebookId, section: section.id });
+    await p.goto(sectionUrl + '&mode=quiz');
+    await reader.getByLabel('你的答案').fill(section.quiz.answer);
+    await reader.getByRole('button', { name: '核对答案' }).click();
+    await reader.getByText('答对了', { exact: true }).waitFor();
+    await reader.getByRole('button', { name: /学习工作台/ }).click();
+    await p.getByRole('button', { name: /继续阅读/ }).click();
+    await reader.locator('.nb-reading').waitFor();
+    assert.equal(await reader.locator('.nb-section-title').innerText(), section.title);
+    assert.match(p.url(), /mode=read/);
+    assert.equal(
+      await reader.getByRole('button', { name: /小测验|练一道题|抽认卡|探索|约下次练习/ }).count(),
+      0,
+    );
+    await p.goto(sectionUrl + '&mode=quiz');
+    await reader.getByText('你的作答：' + section.quiz.answer, { exact: true }).waitFor();
+    const card = section.cards.at(-1);
+    await p.goto(sectionUrl + '&mode=cards&item=' + card.id);
+    await reader.getByText(card.front, { exact: true }).waitFor();
+    await p.goto(sectionUrl + '&mode=explore&step=2');
+    await reader.getByRole('heading', { name: '请求网页内容' }).waitFor();
+    await p.goto(base + '#notebook=' + notebookId);
+    await reader.locator('.nb-reading').waitFor();
+    assert.equal(await reader.locator('.nb-section-title').innerText(), section.title);
+    assert.equal(host.notebook(notebookId).sections[1].attempts.length, 1);
     assert.deepEqual(errors, []);
     console.log('PASS reading desk', width, height);
   } finally {

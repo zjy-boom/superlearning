@@ -414,6 +414,14 @@ export function createChatMarginNotes() {
     if (!card) {
       const threadId = chatId;
       card = createMarginNoteCard(template, note, key, {
+        chatId: threadId,
+        saved: () => {
+          chats.get(threadId)?.notes.set(key, note);
+          if (chatId === threadId) {
+            drawMarks();
+            layoutCards();
+          }
+        },
         close: (revealSource) => close(note, fromLink && !revealSource, revealSource),
         submit: (question) => submit(threadId, note, question),
       });
@@ -450,6 +458,7 @@ export function createChatMarginNotes() {
   function close(note, focusLink, revealSource = false) {
     const card = cards.get(note);
     if (!card) return;
+    card.cancelSearch();
     cards.delete(note);
     discardEmpty(note);
     if (anchorNote === note) anchorNote = [...cards.keys()].at(-1) || null;
@@ -481,6 +490,7 @@ export function createChatMarginNotes() {
     panelMotion?.cancel();
     panelMotion = null;
     for (const [note, card] of cards) {
+      card.cancelSearch();
       discardEmpty(note);
       card.element.remove();
     }
@@ -496,10 +506,14 @@ export function createChatMarginNotes() {
     placement.update(cards, ranges, anchorNote);
   }
 
-  async function load(id) {
+  function load(id) {
     const state = chats.get(id);
-    if (!state || state.loading) return;
-    state.loading = true;
+    if (!state || state.loading) return state?.loading;
+    state.loading = fetchNotes(id, state);
+    return state.loading;
+  }
+
+  async function fetchNotes(id, state) {
     try {
       const data = await request(endpoint + '?' + new URLSearchParams({ chatId: id }));
       for (const note of data.annotations) {
@@ -698,5 +712,15 @@ export function createChatMarginNotes() {
       closeAll();
     }
   });
-  return { showThread };
+  async function showLinked(id, annotationId, route) {
+    await load(id);
+    if (chatId !== id || location.hash !== route) return;
+    const note = [...current().notes.values()].find((entry) => entry.id === annotationId);
+    if (note) open(note, true);
+    else
+      document.getElementById('ask-error').textContent = current().loadError
+        ? '旁批还没读到，刷新后可以重试。'
+        : '这条原句旁批在当前对话里找不到了。';
+  }
+  return { showThread, showLinked };
 }

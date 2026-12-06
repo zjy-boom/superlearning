@@ -118,7 +118,7 @@ export function renderExploration(target, { book, sectionId, openAction }) {
     document.dispatchEvent(new Event('kanshan:notebooks-changed'));
     if (!page.isConnected || target.hidden) return;
     if (!book) openAction({ action: 'explore', notebookId: id, sectionId: sid });
-    else feedback.textContent = '已保存。下次从工作台继续，会回到这个节点。';
+    else feedback.textContent = '已保存探索位置。';
   }
   const save = button(
     book ? '保存探索位置' : '收藏到学习笔记本',

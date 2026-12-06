@@ -1,6 +1,5 @@
 const root = () => document.getElementById('notebook-view');
 const endpoint = '/api/companion/notebooks';
-const actions = { read: 'resume', quiz: 'quiz', cards: 'cards' };
 const names = { read: '阅读', quiz: '小测验', cards: '抽认卡' };
 let current;
 
@@ -273,10 +272,12 @@ function readPanel(state, section) {
   pane.append(manuscript(section.text));
   const tools = element('div', 'nb-actions');
   tools.append(
-    button('练一道题 →', () => navigate('quiz', state.book, section), 'nb-button nb-primary'),
-    button('用分段主讲学习', () => sectionAction('teach-section', state, section)),
+    button(
+      '用分段主讲学习',
+      () => sectionAction('teach-section', state, section),
+      'nb-button nb-primary',
+    ),
   );
-  tools.append(button('探索网页请求', () => navigate('explore', state.book, section), 'nb-text'));
   const source = obsidianSource(state.book.sourceUrl, section.sourceHeading);
   if (source) {
     const link = element('a', 'nb-text', '打开 Obsidian 原笔记 ↗');
@@ -402,7 +403,6 @@ function quizPanel(state, section) {
         paint(state);
         root().querySelector('.nb-answer')?.focus();
       }),
-      button('返回本节', () => navigate('resume', state.book, section), 'nb-text'),
     );
     pane.append(result, tools);
   } else {
@@ -556,7 +556,7 @@ function paint(state) {
   toc.setAttribute('aria-label', '章节目录');
   toc.append(element('h2', 'nb-meta', '章节目录'));
   for (const part of book.sections) {
-    const entry = button(part.title, () => navigate(actions[mode], book, part), 'nb-toc-entry');
+    const entry = button(part.title, () => navigate('resume', book, part), 'nb-toc-entry');
     if (part.id === section.id) entry.setAttribute('aria-current', 'true');
     toc.append(entry);
   }
@@ -571,19 +571,12 @@ function paint(state) {
   picker.value = section.id;
   picker.onchange = () =>
     navigate(
-      actions[mode],
+      'resume',
       book,
       book.sections.find((s) => s.id === picker.value),
     );
   jump.append(picker);
   const title = element('h2', 'nb-section-title', section.title);
-  const modes = element('nav', 'nb-modes');
-  modes.setAttribute('aria-label', '本节活动');
-  for (const key of Object.keys(names)) {
-    const control = button(names[key], () => navigate(actions[key], book, section), 'nb-mode');
-    if (mode === key) control.setAttribute('aria-current', 'page');
-    modes.append(control);
-  }
   const card =
     section.cards.find((c) => c.id === state.cardId) ||
     section.cards.find((c) => section.ratings[c.id] === 'again') ||
@@ -601,7 +594,9 @@ function paint(state) {
     )
       history.replaceState(history.state, '', bookmark(book, section, mode, card));
   }
-  content.append(jump, title, modes);
+  content.append(jump, title);
+  if (mode !== 'read')
+    content.append(button('返回本节原文', () => navigate('resume', book, section), 'nb-text'));
   if (mode === 'quiz') content.append(quizPanel(state, section));
   else if (mode === 'cards') content.append(cardPanel(state, section, card));
   else content.append(readPanel(state, section));
@@ -609,12 +604,13 @@ function paint(state) {
   status.setAttribute('role', 'status');
   content.append(status, exportPanel(state, section, card));
   const footer = element('div', 'nb-footer');
-  footer.append(
-    button('约下次练习', () => sectionAction('remind-section', state, section), 'nb-text'),
-  );
+  if (mode === 'quiz')
+    footer.append(
+      button('约下次练习', () => sectionAction('remind-section', state, section), 'nb-text'),
+    );
   const next = book.sections[book.sections.findIndex((s) => s.id === section.id) + 1];
   if (next) footer.append(button('下一节 →', () => navigate('resume', book, next), 'nb-text'));
-  content.append(footer);
+  if (footer.childElementCount) content.append(footer);
   grid.append(toc, content);
   article.append(grid);
   root().replaceChildren(article);

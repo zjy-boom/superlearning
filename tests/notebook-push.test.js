@@ -83,4 +83,11 @@ test('notification clicks open the saved exercise on the app origin; old and mal
   await event('notificationclick', { notification: { close() {}, data: { exercise } } });
   assert.equal(focused, true);
   assert.equal(opened.length, 5);
+  self.clients.matchAll = async () => [];
+  await event('push', { data: { json: () => ({ agreementId: exercise.sectionId }) } });
+  await event('notificationclick', { notification: { data: stored.data, close() {} } });
+  assert.equal(
+    opened.at(-1),
+    'https://workspace.example/companion.html#agreement=' + exercise.sectionId,
+  );
 });

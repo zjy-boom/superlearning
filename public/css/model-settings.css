@@ -6,11 +6,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 7px 8px;
+  padding: 7px 11px;
+  border: 1px solid #dce2d9;
+  background: #fffefa;
   color: #4f6558;
   font: inherit;
   font-size: 12px;
   border-radius: 8px;
+}
+#model-status::after {
+  content: '';
+  display: inline-block;
+  margin: 0 1px 3px 8px;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
 }
 #model-status::before {
   content: '';

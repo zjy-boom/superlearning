@@ -55,10 +55,17 @@ function interpretOutput(candidate, current) {
   return { kind, reply, [field]: quote };
 }
 
-export async function interpretMessage({ agreement, text, lastStop, history = [] }, env = {}) {
+export async function interpretMessage(
+  { agreement, text, lastStop, history = [], facts = {} },
+  env = {},
+) {
   if (!modelConfigured(env) || typeof text !== 'string' || !text.trim()) return null;
   try {
     const context = {
+      ...facts,
+      ...(agreement.annotation
+        ? { markedPassage: agreement.annotation.quote, studentQuestion: agreement.annotation.stuck }
+        : {}),
       goal: agreement.goal,
       tone: agreement.tone,
       material: (agreement.material || '').slice(0, 3500),
@@ -76,7 +83,12 @@ export async function interpretMessage({ agreement, text, lastStop, history = []
         model: env.MODEL_NAME,
         ...outputLimit(env, 400),
         messages: [
-          { role: 'system', content: systemPrompt },
+          {
+            role: 'system',
+            content:
+              systemPrompt +
+              ' 遇到学习问题，用 learningMemories 中学生说过有用的讲法直接讲这一步。想自己算，就让他先算。',
+          },
           { role: 'user', content: JSON.stringify(context) },
         ],
       }),

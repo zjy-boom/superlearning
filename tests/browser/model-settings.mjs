@@ -11,6 +11,33 @@ const root = await mkdtemp(path.join(tmpdir(), 'kanshan-picker-'));
 const originalFetch = globalThis.fetch;
 const calls = [];
 globalThis.fetch = async (url, options) => {
+  if (new URL(url).hostname === 'api.deepseek.com') {
+    const body = JSON.parse(options.body);
+    const message = body.tools?.some((tool) => tool.type === 'deepseek_web_search')
+      ? {
+          content: '课程表周五发布。',
+          annotations: [
+            {
+              type: 'url_citation',
+              url_citation: { title: '课程公告', url: 'https://example.org/course' },
+            },
+          ],
+        }
+      : body.messages.at(-1).role === 'tool'
+        ? { content: '查到了，周五发布。' }
+        : {
+            tool_calls: [
+              {
+                type: 'function',
+                id: 'w',
+                function: { name: 'search_web', arguments: '{"query":"课程表发布日期"}' },
+              },
+            ],
+          };
+    return Response.json({
+      choices: [{ finish_reason: message.tool_calls ? 'tool_calls' : 'stop', message }],
+    });
+  }
   assert.equal(new URL(url).hostname, 'api.openai.com');
   if (options.headers.Authorization !== 'Bearer fixture-key')
     return new Response('', { status: 401 });
@@ -52,6 +79,23 @@ async function check(engine, mobile) {
     await greeting.getByText(mobile ? '晚上好，同桌' : '早上好，同桌').waitFor();
     const trigger = page.locator('#model-status');
     await trigger.getByText('DeepSeek · deepseek-flash', { exact: true }).waitFor();
+    assert.equal(await trigger.isVisible(), true);
+    await page.locator('#chat-tools').click();
+    const modes = await page.locator('#chat-tool-menu button[aria-pressed]').evaluateAll((nodes) =>
+      nodes.map((el) => {
+        const rect = el.getBoundingClientRect();
+        return { name: el.textContent.trim(), x: rect.x, y: rect.y, h: rect.height };
+      }),
+    );
+    assert.deepEqual(
+      modes.map((item) => item.name),
+      ['深度思考', '联网搜索'],
+    );
+    assert.equal(modes[0].x, modes[1].x);
+    assert.equal(modes[0].h, modes[1].h);
+    assert.equal(modes[1].y - modes[0].y, modes[0].h);
+    assert.equal(await page.locator('#tool-mcp, #tool-stats').count(), 0);
+    await page.locator('#chat-tools').click();
     await page.locator('#ask').fill('最近学了什么？');
     await trigger.click();
     const dialog = page.getByRole('dialog', { name: '模型设置' });
@@ -68,6 +112,7 @@ async function check(engine, mobile) {
     await trigger.getByText('OpenAI · gpt-4.1-mini', { exact: true }).waitFor();
     assert.equal(await page.locator('#ask').inputValue(), '最近学了什么？');
     assert.equal(await page.locator('#chat-thinking').evaluate((e) => e.hidden), true);
+    assert.equal(await page.locator('#chat-web-search').evaluate((e) => e.hidden), true);
     await page.locator('#ask-send').click();
     await page.locator('#transcript').getByText('模型切换成功。').waitFor();
     assert.equal(calls.at(-1).model, 'gpt-4.1-mini');
@@ -80,6 +125,21 @@ async function check(engine, mobile) {
     await dialog.getByRole('button', { name: '使用此模型' }).click();
     await trigger.getByText('DeepSeek · deepseek-flash', { exact: true }).waitFor();
     assert.equal(await page.locator('#chat-thinking').evaluate((e) => e.hidden), false);
+    await page.locator('#chat-tools').click();
+    const webToggle = page.getByRole('button', { name: '联网搜索' });
+    await webToggle.click();
+    await page.locator('#ask').fill('联网查一下，课程表什么时候发布？');
+    await page.locator('#ask-send').click();
+    await page.getByText('查到了，周五发布。').waitFor();
+    await page.getByText('网页来源 · 1 处').click();
+    assert.equal(
+      await page.getByRole('link', { name: '课程公告' }).getAttribute('href'),
+      'https://example.org/course',
+    );
+    await page.locator('#chat-tools').click();
+    assert.equal(await webToggle.getAttribute('aria-pressed'), 'true');
+    await webToggle.click();
+    assert.equal(await page.locator('#chat-web-search').getAttribute('aria-pressed'), 'false');
     assert.deepEqual(errors, []);
     console.log('PASS model picker and local greeting', engine.name());
   } finally {

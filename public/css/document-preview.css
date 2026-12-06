@@ -1,0 +1,96 @@
+.document-preview-frame {
+  display: block;
+  width: 100%;
+  max-height: 78vh;
+  max-height: 78svh;
+  border: 0;
+  background: white;
+}
+.document-preview-status {
+  margin: 0;
+  padding: 1rem;
+  color: #59685b;
+  font-size: 0.9rem;
+}
+.document-preview-status[hidden] {
+  display: none;
+}
+.document-preview-frame[hidden] {
+  display: none;
+}
+.preview-frame-body {
+  margin: 0;
+  background: white;
+  color: black;
+  overflow-x: hidden;
+}
+#preview-stage {
+  position: relative;
+  width: max-content;
+  margin: 0 auto;
+}
+#preview-stage :is(video, audio, a) {
+  pointer-events: none;
+}
+#preview-stage .docx {
+  margin: 0;
+  box-shadow: none;
+}
+#preview-stage section.docx[hidden] {
+  display: none !important;
+}
+#preview-stage .preview-pdf-page {
+  position: relative;
+}
+#preview-stage canvas {
+  display: block;
+}
+.preview-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+  --total-scale-factor: 1;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+}
+.preview-text-layer :is(span, br) {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  cursor: text;
+  user-select: text;
+  transform-origin: 0 0;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1))
+    scale(calc(1 / var(--min-font-size)));
+}
+.preview-text-layer .markedContent {
+  display: contents;
+}
+.preview-text-layer[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.preview-text-layer[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.preview-text-layer[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.preview-text-layer ::selection {
+  background: #4d8bc477;
+}
+::highlight(kanshan-document-note) {
+  background-color: #dcebd5;
+  text-decoration: underline #587a54;
+}
+.preview-text-layer ::highlight(kanshan-document-note) {
+  background-color: #72945555;
+  text-decoration: underline #587a54;
+}

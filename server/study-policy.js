@@ -63,6 +63,8 @@ function firstStep(goal) {
 export function prepareDraft(agreement, lastStop = '') {
   const lines = [`学习目标 · ${agreement.goal}`];
   if (lastStop) lines.push(`上次你说的停点\n${lastStop}`);
+  if (agreement.annotation) lines.push('上次划的原句\n' + agreement.annotation.quote);
+  if (agreement.annotation?.stuck) lines.push('当时的疑问\n' + agreement.annotation.stuck);
   if (agreement.material) lines.push(`你提供的材料\n${agreement.material}`);
   lines.push(
     `可以先试一步\n${lastStop ? '沿着上次的停点写下一句。' : firstStep(agreement.goal)}`,
@@ -84,6 +86,12 @@ export function makeInvitation(
   const opening = followUp
     ? '按咱们的约定，我再来问这一回。'
     : `到咱们约好学「${agreement.goal}」的时间了。`;
+  if (agreement.annotation) {
+    const { quote, stuck } = agreement.annotation;
+    return stuck
+      ? '上次你留了个问题：“' + stuck.slice(0, 180) + '” 回到那句话，先写一点你现在的想法？'
+      : '上次划到“' + quote.slice(0, 120) + '”。咱们从这句接，你想先弄清哪个词？';
+  }
   if (agreement.exercisePrompt) {
     return (
       opening +

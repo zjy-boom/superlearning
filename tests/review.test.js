@@ -70,6 +70,13 @@ test('judge sign-in protects the study API behind HTTPS and isolates the two acc
   };
   const first = await login(codes[0]);
   const second = await login(codes[1]);
+  const zhihu = '/api/companion/zhihu/search';
+  assert.equal((await call(zhihu, { query: '链式法则' })).status, 401);
+  assert.equal(
+    (await call(zhihu, { query: '链式法则' }, first, 'https://other.example')).status,
+    403,
+  );
+  assert.equal((await call(zhihu, { query: '链式法则' }, first)).status, 503);
   const chat = await (await call('/api/companion/chats', { text: '示例' }, first)).json();
   const annotationRoute = '/api/companion/annotations?chatId=' + encodeURIComponent(chat.id);
   assert.equal((await call(annotationRoute)).status, 401);

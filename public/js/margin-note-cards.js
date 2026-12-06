@@ -1,4 +1,6 @@
 import { renderMarkdown } from './chat-markdown.js';
+import { mountZhihuSearch } from './zhihu-discussions.js';
+import { mountContinuation, mountReflection } from './study-continuation.js';
 
 // Scroll this reading surface only; the student's place in the main reply stays put.
 export function revealWithin(scroller, target) {
@@ -12,20 +14,21 @@ export function revealWithin(scroller, target) {
 
 // Keep input, focus and pending feedback local to the passage they belong to.
 // The owner keeps the note itself alive if its card closes during a request.
-export function createMarginNoteCard(template, note, key, { close, submit }) {
+export function createMarginNoteCard(template, note, key, { close, submit, chatId, saved }) {
   const element = template.content.firstElementChild.cloneNode(true);
   element.dataset.marginKey = key;
   element.id = 'margin-card-' + key.replaceAll(':', '-');
   const heading = element.querySelector('h2');
   const quote = element.querySelector('blockquote');
   const source = element.querySelector('.margin-note-source');
-  const history = element.querySelector('.margin-note-history');
+  const scroller = element.querySelector('.margin-note-history');
+  const history = element.querySelector('.margin-note-turns');
   const compose = element.querySelector('.margin-note-compose');
-  const form = element.querySelector('form');
+  const form = element.querySelector('.margin-note-form');
   const input = form.querySelector('textarea');
   const read = form.querySelector('.margin-note-read');
   const send = form.querySelector('.margin-note-send');
-  const status = element.querySelector('[role=status]');
+  const status = element.querySelector('.margin-note-status');
   const dismiss = element.querySelector('.margin-note-close');
   quote.textContent = note.quote;
   heading.id = element.id + '-title';
@@ -37,6 +40,24 @@ export function createMarginNoteCard(template, note, key, { close, submit }) {
   let compact = false;
   let readFirst = true;
   const displayed = new Map();
+  const renderContinuation = mountContinuation(element, chatId, note, saved);
+  mountReflection(element.querySelector('.note-reflection'));
+  const cancelSearch = mountZhihuSearch(
+    element.querySelector('.margin-zhihu'),
+    note,
+    (reference) => {
+      if (note.pending) return '等这一轮旁批答完，就可以接着问。';
+      if (note.turns.length >= 20) return '这条旁批已达到 20 轮。';
+      const draft = [note.draft.trimEnd(), reference].filter(Boolean).join('\n\n');
+      if (draft.length > input.maxLength) return '草稿空间不足，请先精简问题。';
+      note.draft = draft;
+      render();
+      startWriting();
+      input.setSelectionRange(draft.length, draft.length);
+      scroller.scrollTop = history.lastElementChild?.offsetTop || 0;
+      return '';
+    },
+  );
 
   function setLabel(label) {
     if (heading.textContent !== label) heading.textContent = label;
@@ -93,6 +114,7 @@ export function createMarginNoteCard(template, note, key, { close, submit }) {
   }
 
   function render() {
+    renderContinuation();
     const turns =
       note.pending && !note.turns.some((t) => t.requestId === note.retry?.requestId)
         ? [...note.turns, { question: note.pending }]
@@ -143,9 +165,9 @@ export function createMarginNoteCard(template, note, key, { close, submit }) {
         : note.error || '';
     status.hidden = !status.textContent;
     syncComposer();
-    if (newest)
+    if (newest && turns.length > 1)
       requestAnimationFrame(() => {
-        if (newest.isConnected) history.scrollTop = newest.offsetTop;
+        if (newest.isConnected) scroller.scrollTop = newest.offsetTop;
       });
   }
 
@@ -179,6 +201,7 @@ export function createMarginNoteCard(template, note, key, { close, submit }) {
   };
   return {
     element,
+    cancelSearch,
     render,
     layout,
     setLabel,

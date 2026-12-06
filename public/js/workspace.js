@@ -9,7 +9,7 @@ const endpoint = '/api/companion/lessons';
 const demo = '什么是间隔复习';
 const views = {
   desk: '学习工作台',
-  hub: '进阶学习体验',
+  hub: '学习笔记本',
   notebook: '学习笔记本',
   reader: '分段课堂',
   chat: '自由对话',
@@ -624,7 +624,7 @@ function restoreRoute() {
   } else if (params.get('chat')) {
     document.dispatchEvent(
       new CustomEvent('kanshan:open-resource', {
-        detail: { type: 'chat', id: params.get('chat') },
+        detail: { type: 'chat', id: params.get('chat'), annotation: params.get('annotation') },
       }),
     );
   } else if (hash === 'setup') {

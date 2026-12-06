@@ -22,6 +22,7 @@ function showStatus(status) {
   el('study-model-status').textContent = label + ' ›';
   el('model-current').textContent = '当前使用 · ' + label;
   el('chat-thinking').hidden = !status.deepThinkingAvailable;
+  el('chat-web-search').hidden = !status.webSearchAvailable;
 }
 
 // A delayed chat history response must not undo a switch made in the settings dialog.

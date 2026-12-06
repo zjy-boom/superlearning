@@ -19,6 +19,9 @@ const toolbar = el('ask-form').querySelector('.ask-tools');
 const studyAction = el('chat-study-action');
 const marginNotes = createChatMarginNotes();
 const thinkingToggle = el('chat-thinking');
+const webToggle = el('chat-web-search');
+const searchEnabled = () => !webToggle.hidden && webToggle.getAttribute('aria-pressed') === 'true';
+webToggle.onclick = () => webToggle.setAttribute('aria-pressed', String(!searchEnabled()));
 const thinkingKey = 'kanshan.chat.deepThinking';
 let deepThinking = false;
 try {
@@ -103,17 +106,32 @@ function savedContext(thread) {
   return ids.filter((id) => files.has(id) && !deletedDocuments.has(id)).map((id) => files.get(id));
 }
 function setToolMenu(open) {
+  if (open) {
+    const form = el('ask-form').getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = Math.max(
+      document.querySelector('.agent-bar').getBoundingClientRect().bottom,
+      viewport?.offsetTop || 0,
+    );
+    const above = form.top - top - 12;
+    const below =
+      (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight) - form.bottom - 12;
+    const downward = above < 235 && below > above;
+    toolMenu.dataset.placement = downward ? 'below' : 'above';
+    toolMenu.style.setProperty('--menu-space', Math.max(52, downward ? below : above) + 'px');
+    el('chat-more-actions').open = false;
+  }
   revealPanel(toolMenu, open);
   el('chat-tools').setAttribute('aria-expanded', String(open));
 }
 function configureComposer(hasChat) {
-  if (hasChat === (thinkingToggle.parentNode === toolbar)) return;
+  if (hasChat === (el('chat-upload').parentNode === toolbar)) return;
   if (hasChat) {
-    toolbar.insertBefore(thinkingToggle, el('chat-tools'));
     toolbar.insertBefore(el('chat-upload'), el('chat-tools'));
     toolbar.insertBefore(studyAction, el('ask-send'));
   } else {
-    toolMenu.prepend(el('chat-upload'), thinkingToggle, studyAction);
+    webToggle.after(el('chat-upload'));
+    el('chat-more-actions').before(studyAction);
   }
   input.rows = hasChat ? 2 : 1;
   input.placeholder = hasChat ? '聊聊你正学到哪儿，也可以问我别的事…' : welcomePlaceholder;
@@ -133,15 +151,11 @@ el('chat-tool-menu').addEventListener('keydown', (event) => {
   setToolMenu(false);
   el('chat-tools').focus({ preventScroll: true });
 });
-el('chat-tool-menu').addEventListener('click', () => setToolMenu(false));
-el('tool-stats').onclick = () => {
-  input.value = '/stats 12 15 18';
-  input.focus();
-};
-el('tool-mcp').onclick = () => {
-  input.value = '/mcp';
-  input.focus();
-};
+toolMenu.addEventListener('click', (event) => {
+  const action = event.target.closest('a, button');
+  if (!action || action.hasAttribute('aria-pressed')) return;
+  setToolMenu(false);
+});
 el('tool-study-reminder').onclick = () => {
   clearSkill();
   if (!input.value.trim()) input.value = '提醒我';
@@ -222,8 +236,8 @@ function handlePaste(event) {
       const status = el(atHome ? 'hub-paste-status' : 'ask-error');
       status.hidden = false;
       status.textContent = atHome
-        ? '浏览器未提供文件内容。可点「＋」打开对话，再点「上传课件」选择原文件。'
-        : '浏览器未提供文件内容。请点「上传课件」选择原文件。';
+        ? '浏览器未提供文件内容。可点「＋」打开对话，再点「上传文件」选择原文件。'
+        : '浏览器未提供文件内容。请点「上传文件」选择原文件。';
     }
     return;
   }
@@ -296,7 +310,7 @@ document.addEventListener('kanshan:new-project-resource', (e) => {
   const { type, projectId, folderId } = e.detail;
   if (type === 'chat') newChat({ projectId, folderId });
 });
-function selectThread(id) {
+function selectThread(id, hash = '#chat=' + encodeURIComponent(id)) {
   openingChat = null;
   const different = selected !== id;
   if (selected !== id) clearSkill();
@@ -315,7 +329,7 @@ function selectThread(id) {
   }
   setToolMenu(false);
   updateAttachments();
-  switchView('chat', '#chat=' + encodeURIComponent(id));
+  switchView('chat', hash);
   const pending = pendingTurns.get(id);
   if (pending?.body)
     history.replaceState({ ...history.state, pendingRequest: pending.body.requestId }, '');
@@ -324,9 +338,10 @@ function selectThread(id) {
 document.addEventListener('kanshan:open-resource', async (e) => {
   if (e.detail.type !== 'chat') return;
   const id = e.detail.id;
+  const annotation = e.detail.annotation;
+  const before = '#' + new URLSearchParams(annotation ? { chat: id, annotation } : { chat: id });
   if (!threads.some((t) => t.id === id)) {
     const generation = ++chatGeneration;
-    const before = '#chat=' + encodeURIComponent(id);
     const skeleton = document.createElement('div');
     skeleton.className = 'chat-history-placeholder';
     skeleton.setAttribute('aria-hidden', 'true');
@@ -346,8 +361,10 @@ document.addEventListener('kanshan:open-resource', async (e) => {
     }
     if (generation !== chatGeneration || location.hash !== before) return;
   }
-  if (threads.some((t) => t.id === id)) selectThread(id);
-  else {
+  if (threads.some((t) => t.id === id)) {
+    selectThread(id, before);
+    if (annotation) await marginNotes.showLinked(id, annotation, before);
+  } else {
     newChat();
     el('ask-error').textContent = '对话未找到。';
   }
@@ -484,13 +501,14 @@ function draw({ keepScroll = false, reveal = false } = {}) {
   const nextMessages = [];
   const sameThread = renderedThread === (thread?.id ?? null);
   let lastFiles = new Set();
-  let turnThinking;
+  let turnThinking, turnWebSearch;
   for (const [index, m] of (thread?.messages || []).entries()) {
     const canContinue =
       m.role === 'assistant' && m.incomplete === true && m === thread.messages.at(-1) && !pending;
     const attached = m.attachments?.filter((f) => !lastFiles.has(f.id)) || [];
     if (m.role === 'user') {
       turnThinking = m.deepThinking;
+      turnWebSearch = m.webSearch;
       if (Array.isArray(m.documentIds)) lastFiles = new Set(m.documentIds);
     }
     const cached = sameThread && renderedMessages[index];
@@ -572,6 +590,7 @@ function draw({ keepScroll = false, reveal = false } = {}) {
             ...(!thinkingToggle.hidden
               ? { deepThinking: turnThinking ?? (m.thinking ? true : deepThinking) }
               : {}),
+            ...(!webToggle.hidden && turnWebSearch ? { webSearch: true } : {}),
           },
           files: [],
           contextFiles: savedContext(thread),
@@ -661,6 +680,7 @@ el('ask-form').onsubmit = (e) => {
       requestId: crypto.randomUUID(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       ...(!thinkingToggle.hidden ? { deepThinking } : {}),
+      ...(searchEnabled() ? { webSearch: true } : {}),
       ...(changed ? { documentIds: contextFiles.map((f) => f.id) } : {}),
       ...(!selected && chatLocation ? { location: chatLocation } : {}),
       ...(skillId ? { skillId } : {}),

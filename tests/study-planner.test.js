@@ -5,6 +5,20 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { openStudyHost } from '../server/study-host.js';
 import { chooseInvitation } from '../server/study-planner.js';
+import { wakeReceipt } from '../public/js/study-wake-receipt.js';
+
+test('wake receipts distinguish scheduled work, historical decisions and local rules', () => {
+  const agreement = { wakeAt: 100, version: 2, status: 'invited' };
+  const events = [{ at: 105, label: '到约邀请已写入学习桌 · OpenDot 模型判断' }];
+  assert.deepEqual(wakeReceipt(agreement, { events }), { at: 105, label: 'OpenDot 邀你起笔' });
+  assert.equal(wakeReceipt({ ...agreement, wakeAt: 200 }, { events }).label, '查看约定记录');
+  assert.equal(
+    wakeReceipt({ ...agreement, status: 'scheduled' }, { events }).label,
+    '已安排本地规则提醒',
+  );
+  events.push({ at: 110, wake: { mode: 'local', action: 'invite', version: 2 } });
+  assert.match(wakeReceipt(agreement, { events }).label, /本地规则/);
+});
 
 test('an edit long before an agreed follow-up is only context', async () => {
   const minute = 60_000;
@@ -102,6 +116,16 @@ test('OpenDot commits send and silence at the first wake and distinguishes a mod
     now += 1000;
     await host.tick();
     await host.tick();
+    const snapshot = host.snapshot();
+    const receipt = snapshot.events.findLast((entry) => entry.wake);
+    assert.equal(snapshot.wakeModelConfigured, true);
+    assert.equal(receipt.wake.version, snapshot.agreement.version);
+    assert.equal(receipt.wake.mode, index === 2 ? 'unavailable' : 'model');
+    assert.equal(receipt.wake.action, index === 0 ? 'invite' : 'wait');
+    if (index === 1) {
+      assert.equal(receipt.wake.memories, 1);
+      assert.equal(receipt.wake.noteEdits, 1);
+    }
     assert.ok(
       host.snapshot().events.some((e) => e.label.includes(label)),
       JSON.stringify(host.snapshot().events.map((e) => e.label)),
