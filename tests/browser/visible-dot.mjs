@@ -11,6 +11,7 @@ const dir = await mkdtemp(path.join(tmpdir(), 'kanshan-visible-dot-'));
 const browsers = [];
 let host,
   server,
+  decision = 'invite',
   now = Date.now();
 try {
   host = await openStudyHost({
@@ -19,7 +20,7 @@ try {
     now: () => now,
     plan: async () => ({
       mode: 'model',
-      action: 'invite',
+      action: decision,
       text: '昨天划的「终止条件」，今天一起看看吗？',
     }),
   });
@@ -84,28 +85,59 @@ try {
     await p.locator('#dot-trigger').click();
     await p.locator('#dot-quote').getByText(quote, { exact: true }).waitFor();
     assert.equal(await p.locator('#dot-trigger').getAttribute('data-invited'), null);
-    await p.locator('.dot-close').click();
+    await p.locator('#dot-panel .dot-close').click();
+    assert.equal(await p.locator('#dot-bubble').isVisible(), false);
+    await p.locator('#ask').fill('我还在写这句话');
   }
   now += 60001;
   await host.tick();
   assert.equal(host.snapshot().agreement.status, 'invited');
-  for (const p of pages) {
+  for (const [index, p] of pages.entries()) {
     await p.locator('#dot-trigger[data-invited]').waitFor();
+    const bubble = p.locator('#dot-bubble');
+    await bubble.waitFor();
+    assert.equal(await bubble.locator('blockquote').textContent(), quote);
+    assert.match(await bubble.locator('p').textContent(), /昨天划的/);
+    assert.equal(await p.locator('#ask').evaluate((node) => node === document.activeElement), true);
+    assert.equal(await p.locator('#ask').inputValue(), '我还在写这句话');
+    const bounds = await bubble.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.x >= 0 && bounds.x + bounds.width <= p.viewportSize().width);
     assert.equal(await p.locator('#dot-panel').isVisible(), false);
-    await p.locator('#dot-trigger').click();
-    await p
-      .locator('#dot-message')
-      .getByText(/昨天划的/)
-      .waitFor();
-    await p.getByRole('button', { name: '回到这句旁批', exact: true }).click();
+    if (index === 0) {
+      await bubble.getByRole('button', { name: '接着看这句' }).click();
+    } else {
+      await bubble.getByRole('button', { name: '收起这次邀请' }).click();
+      await p.reload();
+      await p.locator('#dot-trigger[data-invited]').waitFor();
+      assert.equal(await bubble.isVisible(), false);
+      await p.locator('#dot-trigger').click();
+      await p.locator('#dot-original').click();
+    }
     await p.waitForURL(url + '#document=' + id + '&unit=2&annotation=*');
     await p.getByRole('complementary', { name: '原文旁批' }).waitFor();
     await p.locator('#dot-trigger').click();
     await p.locator('#dot-panel').getByRole('button', { name: '回复同桌', exact: true }).click();
     await p.waitForURL(url + '#study');
   }
+  await host.receive('学完了');
+  decision = 'wait';
+  await host.create({
+    requestId: crypto.randomUUID(),
+    goal: '复习递归',
+    wakeAt: now + 60000,
+    timeZone: 'Asia/Singapore',
+  });
+  now += 60001;
+  await host.tick();
+  assert.equal(host.snapshot().agreement.status, 'quiet');
+  for (const p of pages) {
+    await p.waitForFunction(
+      () => !document.querySelector('#dot-trigger').hasAttribute('data-invited'),
+    );
+    assert.equal(await p.locator('#dot-bubble').isVisible(), false);
+  }
   console.log(
-    'PASS Dot on desktop Chromium and mobile WebKit: idle, scheduled, passive invitation, original annotation and reply.',
+    'PASS desktop Chromium and mobile WebKit: automatic invitation with quote, focus preserved, exact return, dismissal across reload, manual access and quiet decision.',
   );
 } finally {
   await Promise.all(browsers.map((b) => b.close()));

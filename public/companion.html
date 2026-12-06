@@ -146,6 +146,20 @@
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
+      </header>
+      <div id="dot-companion">
+        <section id="dot-bubble" aria-label="Dot 的学习邀请" hidden>
+          <div class="dot-heading">
+            <strong>Dot 同桌</strong>
+            <button type="button" class="dot-close" id="dot-dismiss" aria-label="收起这次邀请">
+              ×
+            </button>
+          </div>
+          <p id="dot-invite-text"></p>
+          <blockquote id="dot-invite-quote" hidden></blockquote>
+          <button type="button" id="dot-continue"></button>
+        </section>
+        <span id="dot-announcement" class="dot-sr" role="status"></span>
         <button
           type="button"
           id="dot-trigger"
@@ -154,9 +168,10 @@
           aria-haspopup="dialog"
           aria-controls="dot-panel"
         >
-          <i class="dot-orb" aria-hidden="true"></i>Dot
+          <span class="dot-orb" aria-hidden="true"><i class="dot-face"></i></span>
+          <span class="dot-name" aria-hidden="true">Dot</span>
         </button>
-      </header>
+      </div>
       <section id="dot-panel" popover="auto" role="dialog" aria-labelledby="dot-title">
         <div class="dot-heading">
           <h2 id="dot-title">Dot 同桌</h2>

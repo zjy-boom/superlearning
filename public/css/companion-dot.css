@@ -1,33 +1,58 @@
-.agent-bar #dot-trigger {
+#dot-companion {
+  position: fixed;
+  z-index: 12;
+  inset-inline-end: max(14px, env(safe-area-inset-right));
+  bottom: calc(var(--dot-clearance, 0px) + max(12px, env(safe-area-inset-bottom)));
+}
+#dot-trigger {
   position: relative;
-  flex: none;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 42px;
-  padding: 4px 8px 4px 5px;
+  gap: 4px;
+  width: 56px;
+  height: 62px;
+  padding: 6px 2px 2px;
   background: transparent;
   border: none;
-  border-radius: 18px;
+  border-radius: 40%;
+  cursor: pointer;
   color: #365649;
   font:
-    600 13px/1 system-ui,
+    650 11px/1 system-ui,
     sans-serif;
+}
+.dot-name {
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: #fbfaf5;
 }
 .dot-orb {
   position: relative;
   display: block;
-  width: 30px;
-  height: 30px;
-  border-radius: 48% 52% 48% 50%;
-  background: radial-gradient(ellipse at 32% 23%, #dbeabe, #a2c49c 48%, #739e80 82%);
+  width: 40px;
+  height: 33px;
+  border: 1px solid #789778;
+  border-radius: 52% 49% 40% 42%;
+  background: radial-gradient(ellipse at 34% 24%, #e0efbd, #a9ca9d 65%, #84ac8d);
   box-shadow:
-    inset 0 0 0 1px #48634735,
-    inset -1px -2px 3px #446b5226;
+    inset 0 -3px 0 #64806a25,
+    0 3px 4px #35413720;
 }
-.dot-orb::before,
-.dot-orb::after {
+.dot-orb::before {
+  content: '';
+  position: absolute;
+  width: 11px;
+  height: 7px;
+  left: 52%;
+  top: -7px;
+  border-radius: 90% 12% 90% 12%;
+  background: #668868;
+  transform: rotate(-9deg);
+}
+.dot-face::before,
+.dot-face::after {
   content: '';
   position: absolute;
   top: 44%;
@@ -37,7 +62,7 @@
   border-radius: 100%;
   background: #294738;
 }
-.dot-orb::after {
+.dot-face::after {
   left: 61%;
 }
 #dot-trigger[data-invited]::after {
@@ -45,23 +70,23 @@
   position: absolute;
   width: 8px;
   height: 8px;
-  top: 4px;
-  left: 27px;
+  top: 6px;
+  right: 4px;
   border-radius: 50%;
   background: #c6782d;
   box-shadow: 0 0 0 2px #fafaf6;
 }
-.agent-bar #dot-trigger:hover,
-.agent-bar #dot-trigger[aria-expanded='true'] {
-  background: #eaf0e5;
+#dot-trigger:hover .dot-orb,
+#dot-trigger[aria-expanded='true'] .dot-orb {
+  border-color: #446746;
 }
-#dot-panel {
-  position: fixed;
-  inset: var(--dot-panel-top, 60px) max(12px, env(safe-area-inset-right)) auto auto;
+#dot-panel,
+#dot-bubble {
   margin: 0;
   width: min(320px, calc(100vw - 24px));
-  max-height: min(70dvh, 520px);
+  max-height: min(var(--dot-room, 60dvh), 30rem);
   overflow: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
   padding: 16px 18px;
   border: 1px solid #d9e1d5;
@@ -69,6 +94,26 @@
   color: #293f32;
   background: #fffef9;
   box-shadow: 0 6px 22px #263d2f15;
+}
+#dot-panel {
+  position: fixed;
+  inset: auto max(14px, env(safe-area-inset-right))
+    max(var(--dot-panel-bottom, 86px), env(safe-area-inset-bottom)) auto;
+}
+#dot-bubble {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 5px);
+  width: min(292px, calc(100vw - 30px));
+  border-bottom-right-radius: 5px;
+}
+.dot-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .dot-heading,
 .dot-actions {
@@ -94,17 +139,21 @@
   font-size: 22px;
 }
 #dot-message,
-#dot-quote {
+#dot-invite-text,
+#dot-quote,
+#dot-invite-quote {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
     15px/1.65 system-ui,
     sans-serif;
 }
-#dot-message {
+#dot-message,
+#dot-invite-text {
   margin: 10px 0;
 }
-#dot-quote {
+#dot-quote,
+#dot-invite-quote {
   margin: 10px 0;
   border-inline-start: 2px solid #a5bba0;
   padding-inline-start: 10px;
@@ -113,7 +162,8 @@
 .dot-actions {
   flex-wrap: wrap;
 }
-.dot-actions button {
+.dot-actions button,
+#dot-continue {
   border: 0;
   border-radius: 8px;
   padding: 7px 10px;
@@ -122,30 +172,59 @@
   font: inherit;
   font-size: 14px;
 }
-#dot-panel button:hover {
+#dot-panel button:hover,
+#dot-bubble button:hover {
   background: #e0eadb;
 }
 #dot-trigger:focus-visible,
-#dot-panel button:focus-visible {
+#dot-panel button:focus-visible,
+#dot-bubble button:focus-visible {
   outline: 2px solid #577854;
   outline-offset: 2px;
 }
 #dot-panel button:active,
+#dot-bubble button:active,
 #dot-trigger:active .dot-orb {
   transform: scale(0.97);
 }
 @media (max-width: 620px) {
-  .agent-bar #dot-trigger {
-    padding-inline: 2px;
-    gap: 3px;
-    min-width: 44px;
+  #dot-companion {
+    inset-inline-end: max(8px, env(safe-area-inset-right));
   }
-  .agent-bar #model-status {
-    flex-shrink: 1;
+  #dot-trigger {
+    width: 48px;
+    height: 56px;
+  }
+  .dot-orb {
+    width: 35px;
+    height: 29px;
+  }
+}
+/* The open annotation sheet owns the lower half of a small screen. */
+@media (max-width: 840px) {
+  body:has(#documents-view:not([hidden]) .document-margin:not([hidden])),
+  body:has(#chat-view.margin-note-open:not([hidden])) {
+    #dot-companion {
+      top: calc(var(--workspace-vv-top, 0px) + max(60px, env(safe-area-inset-top)));
+      bottom: auto;
+    }
+    #dot-bubble,
+    #dot-panel {
+      max-height: min(42dvh, calc(var(--workspace-vv-height, 100dvh) - 145px));
+    }
+    #dot-bubble {
+      top: calc(100% + 4px);
+      bottom: auto;
+    }
+    #dot-panel {
+      top: calc(var(--workspace-vv-top, 0px) + 128px);
+      bottom: auto;
+    }
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #dot-panel:popover-open {
+  #dot-panel:popover-open,
+  #dot-bubble:not([hidden]) {
     animation: dot-arrives 250ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   #dot-trigger .dot-orb {
@@ -157,7 +236,7 @@
   @keyframes dot-arrives {
     from {
       opacity: 0;
-      transform: translateY(-4px);
+      transform: translateY(5px);
     }
     to {
       opacity: 1;
